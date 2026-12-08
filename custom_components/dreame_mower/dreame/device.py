@@ -43,7 +43,7 @@ from .map_data_parser import (
     parse_cached_maps,
     parse_mower_map,
 )
-from .utils import download_file
+from .utils import cloud_file_path, download_file
 from . import map_edit
 from .work_log import work_log_details, work_log_entries
 from .obstacle_photo import obstacle_photo_boxes
@@ -959,9 +959,7 @@ class DreameMowerDevice:
 
     def _task_file_path(self, file: str) -> str | None:
         """Where a task's file is kept, or None for a name that leads elsewhere."""
-        root = os.path.realpath(os.path.join(self._hass_config_dir, "www", "dreame"))
-        path = os.path.realpath(os.path.join(root, file))
-        return path if path.startswith(root + os.sep) else None
+        return cloud_file_path(self._hass_config_dir, file)
 
     def _task_photos(self, entry: dict[str, Any], seen: list[str]) -> set[str]:
         """The photos of recognised obstacles a task met, as far as known.

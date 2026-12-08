@@ -22,6 +22,9 @@ class TestMapStatusToActivity:
     def test_mowing(self):
         assert map_status_to_activity(DeviceStatus.MOWING) == LawnMowerActivity.MOWING
 
+    def test_repositioning_is_part_of_mowing(self):
+        assert map_status_to_activity(19) == LawnMowerActivity.MOWING
+
     def test_standby_and_paused(self):
         assert map_status_to_activity(DeviceStatus.STANDBY) == LawnMowerActivity.PAUSED
         assert map_status_to_activity(DeviceStatus.PAUSED) == LawnMowerActivity.PAUSED
@@ -55,6 +58,9 @@ class TestStatusMapping:
 
     def test_maintenance_paused(self):
         assert STATUS_MAPPING[DeviceStatus.MAINTENANCE_PAUSED] == "maintenance_paused"
+
+    def test_repositioning(self):
+        assert STATUS_MAPPING[19] == "repositioning"
 
 
 class TestCuttingHeightSupport:

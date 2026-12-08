@@ -117,7 +117,7 @@ def test_ota_package_download_success(mock_get, device):
         device._handle_mqtt_property_update(message)
         
         # Verify file was downloaded (mirroring the directory structure)
-        expected_path = os.path.join(tmpdir, "www", "dreame", "ali_dreame/2025/10/11/test/package.pack.tbz2")
+        expected_path = os.path.join(tmpdir, "dreame_mower", "cloud_files","ali_dreame/2025/10/11/test/package.pack.tbz2")
         assert os.path.exists(expected_path)
         
         # Verify file content
@@ -217,7 +217,7 @@ def test_log_file_download_success(mock_get, device):
         device._handle_mqtt_property_update(message)
         
         # Verify file was downloaded (mirroring the directory structure)
-        expected_path = os.path.join(tmpdir, "www", "dreame", "ali_dreame/2025/10/11/JU954/-1*******1_210019111.0430.pack.tbz2")
+        expected_path = os.path.join(tmpdir, "dreame_mower", "cloud_files","ali_dreame/2025/10/11/JU954/-1*******1_210019111.0430.pack.tbz2")
         assert os.path.exists(expected_path)
         
         # Verify file content
