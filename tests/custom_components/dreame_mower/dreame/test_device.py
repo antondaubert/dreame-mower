@@ -4898,7 +4898,7 @@ async def test_work_log_details_come_only_from_listed_tasks(device, tmp_path):
     ]
     device._cloud_device.event_history_result = [{"history": json.dumps(history)}]
     device._hass_config_dir = str(tmp_path)
-    kept = tmp_path / "www" / "dreame" / file
+    kept = tmp_path / "dreame_mower" / "cloud_files" / file
     kept.parent.mkdir(parents=True)
     kept.write_text(json.dumps({"start": 1, "end": 2, "time": 1, "areas": 3.5, "mode": 100, "result": 1, "faults": [[5, 56]]}))
 
@@ -4943,7 +4943,7 @@ async def test_work_log_details_stay_readable_for_tasks_of_earlier_reads(device,
     device.remember_work_log_files([kept])
 
     for file in (older, newer, kept):
-        path = tmp_path / "www" / "dreame" / file
+        path = tmp_path / "dreame_mower" / "cloud_files" / file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"start": 1, "end": 2, "time": 1, "areas": 3.5, "mode": 100, "result": 1}))
         with patch("builtins.open", _REAL_OPEN):
@@ -5020,7 +5020,7 @@ async def test_photos_of_a_task_in_the_work_log_may_be_fetched(device, tmp_path)
     history = [{"piid": 1, "value": 100}, {"piid": 7, "value": 1}, {"piid": 8, "value": 1}, {"piid": 9, "value": file}]
     device._cloud_device.event_history_result = [{"history": json.dumps(history)}]
     device._hass_config_dir = str(tmp_path)
-    kept = tmp_path / "www" / "dreame" / file
+    kept = tmp_path / "dreame_mower" / "cloud_files" / file
     kept.parent.mkdir(parents=True)
     kept.write_text(json.dumps({"ai_obstacle": [[[0, 10], [0, 10], 95, 0, "gone", 0, "gone"]]}))
     device._cloud_device.get_device_file = lambda filename, kind, timeout: (b"\xff\xd8\xff\xd9", False)
@@ -5072,7 +5072,7 @@ async def test_a_task_shows_obstacles_the_mower_dropped_before_it_ended(device, 
     file = "ali_dreame/2026/10/13/X/task.json"
     history = [{"piid": 1, "value": 100}, {"piid": 7, "value": 1}, {"piid": 8, "value": 1000}, {"piid": 9, "value": file}]
     device._cloud_device.event_history_result = [{"history": json.dumps(history)}]
-    kept = tmp_path / "www" / "dreame" / file
+    kept = tmp_path / "dreame_mower" / "cloud_files" / file
     kept.parent.mkdir(parents=True)
     kept.write_text(json.dumps({"start": 1000, "end": 2000, "ai_obstacle": []}))
 
@@ -5099,7 +5099,7 @@ async def test_the_work_log_counts_the_photographed_obstacles_of_a_task(device, 
     seen_task = [{"piid": 1, "value": 100}, {"piid": 2, "value": 10}, {"piid": 8, "value": 1000}, {"piid": 9, "value": "ali_dreame/a.json"}]
     filed_task = [{"piid": 1, "value": 100}, {"piid": 2, "value": 10}, {"piid": 8, "value": 5000}, {"piid": 9, "value": "ali_dreame/b.json"}]
     device._cloud_device.event_history_result = [{"history": json.dumps(seen_task)}, {"history": json.dumps(filed_task)}]
-    filed = tmp_path / "www" / "dreame" / "ali_dreame" / "b.json"
+    filed = tmp_path / "dreame_mower" / "cloud_files" / "ali_dreame" / "b.json"
     filed.parent.mkdir(parents=True)
     filed.write_text(json.dumps({"ai_obstacle": [[[0], [0], 90, 0, "5100.1_0", 0, 1], [[0], [0], 90, 0, "", 0, 2]]}))
 
@@ -5151,7 +5151,7 @@ async def test_a_task_counts_its_listed_and_its_seen_photos_together(device, tmp
     await device.connect()
     task = [{"piid": 1, "value": 100}, {"piid": 2, "value": 10}, {"piid": 8, "value": 1000}, {"piid": 9, "value": "ali_dreame/a.json"}]
     device._cloud_device.event_history_result = [{"history": json.dumps(task)}]
-    filed = tmp_path / "www" / "dreame" / "ali_dreame" / "a.json"
+    filed = tmp_path / "dreame_mower" / "cloud_files" / "ali_dreame" / "a.json"
     filed.parent.mkdir(parents=True)
     filed.write_text(json.dumps({"ai_obstacle": [
         [[0], [0], 90, 0, "1100.1_0", 0, 1],

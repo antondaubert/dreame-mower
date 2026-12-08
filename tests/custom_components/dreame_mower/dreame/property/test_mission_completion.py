@@ -332,7 +332,7 @@ def test_the_data_file_is_downloaded_to_the_config_directory():
 
     with patch(
         "custom_components.dreame_mower.dreame.property.mission_completion.download_file",
-        return_value={"local_path": "/config/www/dreame/ali_dreame/2026/03/08/task.json"},
+        return_value={"local_path": "/config/dreame_mower/cloud_files/ali_dreame/2026/03/08/task.json"},
     ) as download:
         assert handler.download_data_file(get_url, "/config") is True
 

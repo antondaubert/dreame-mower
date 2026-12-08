@@ -151,6 +151,25 @@ async def test_stop_points_are_read_once_the_device_settings_are_in(hass, settin
     assert coordinator.async_refresh_map_extras.await_args_list == expected_calls
 
 
+async def test_setup_moves_the_cloud_files_out_of_www(hass, tmp_path):
+    """Files earlier versions fetched below www, served to anyone, move to a folder that is not served."""
+    hass.config.config_dir = str(tmp_path)
+    legacy = tmp_path / "www" / "dreame" / "ali_dreame" / "2026" / "task.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("{}")
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+
+    with patch("custom_components.dreame_mower.DreameMowerCoordinator", return_value=_make_coordinator()), patch.object(
+        hass.config_entries, "async_forward_entry_setups", AsyncMock(return_value=None)
+    ):
+        assert await async_setup_entry(hass, entry) is True
+        await hass.async_block_till_done()
+
+    assert (tmp_path / DOMAIN / "cloud_files" / "ali_dreame" / "2026" / "task.json").read_text() == "{}"
+    assert not (tmp_path / "www" / "dreame").exists()
+
+
 async def test_stopping_home_assistant_drops_the_cloud_connection(hass):
     """The MQTT client must not outlive the event loop it hands pushes to."""
     entry = _make_entry()

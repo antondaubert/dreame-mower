@@ -1,6 +1,7 @@
 """Tests for the Dreame Mower protocol module."""
 
 import json
+import socket
 import time
 from threading import Thread
 from unittest.mock import Mock, patch, PropertyMock
@@ -9,7 +10,45 @@ import requests
 
 from custom_components.dreame_mower.dreame.cloud.cloud_device import (
     DreameMowerCloudDevice,
+    mqtt_broker_host,
 )
+
+_GETADDRINFO = "custom_components.dreame_mower.dreame.cloud.cloud_device.socket.getaddrinfo"
+
+
+class TestMqttBrokerHost:
+    """The pushes come over the region's app. broker of the named host's domain."""
+
+    @pytest.mark.parametrize(
+        ("named", "broker"),
+        [
+            ("10000.mt.us.iot.dreame.tech", "app.mt.us.iot.dreame.tech"),
+            ("10000.mt.ru.iot.dreame.tech", "app.mt.ru.iot.dreame.tech"),
+            ("20000.mt.eu.iot.mova-tech.com", "app.mt.eu.iot.mova-tech.com"),
+        ],
+    )
+    def test_the_app_broker_of_the_same_domain(self, named, broker):
+        with patch(_GETADDRINFO, return_value=[]) as resolve:
+            assert mqtt_broker_host(named) == broker
+        resolve.assert_called_once_with(broker, None)
+
+    def test_a_name_that_does_not_exist_keeps_the_named_host(self):
+        with patch(_GETADDRINFO, side_effect=socket.gaierror(socket.EAI_NONAME, "no such host")):
+            assert mqtt_broker_host("10000.mt.cn.iot.dreame.tech") == "10000.mt.cn.iot.dreame.tech"
+
+    @pytest.mark.parametrize(
+        "error", [socket.gaierror(socket.EAI_AGAIN, "try again"), OSError("network unreachable")]
+    )
+    def test_a_lookup_that_does_not_answer_keeps_the_app_broker(self, error):
+        """The client keeps its broker across reconnects: a resolver not yet up must not tie it to the silent one."""
+        with patch(_GETADDRINFO, side_effect=error):
+            assert mqtt_broker_host("10000.mt.us.iot.dreame.tech") == "app.mt.us.iot.dreame.tech"
+
+    @pytest.mark.parametrize("named", ["app.mt.us.iot.dreame.tech", "mqtt.test.com", "broker.example.org", "localhost"])
+    def test_other_names_are_kept_without_a_lookup(self, named):
+        with patch(_GETADDRINFO) as resolve:
+            assert mqtt_broker_host(named) == named
+        resolve.assert_not_called()
 # Use standard ConnectionError for cloud/device communication issues
 
 
@@ -176,6 +215,46 @@ class TestDreameMowerCloudDevice:
         assert protocol._mqtt_client_connected is True
         mock_client.subscribe.assert_called_once()
         protocol._mqtt_connected_callback.assert_called_once()
+
+    def test_on_mqtt_client_connect_logs_the_topic_it_subscribes_to(self, protocol, caplog):
+        protocol._uid = "uid"
+        protocol._model = "dreame.mower.test"
+        mock_client = Mock()
+
+        with caplog.at_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device"):
+            DreameMowerCloudDevice._on_mqtt_client_connect(mock_client, protocol, None, 0)
+
+        topic = protocol._mqtt_topic
+        assert topic == f"/status/{protocol._device_id}/uid/dreame.mower.test/{protocol._cloud_base._country}/"
+        mock_client.subscribe.assert_called_once_with(topic)
+        assert f"subscribing to {topic}" in caplog.text
+
+    def test_a_refused_subscription_is_a_warning(self, protocol, caplog):
+        """The broker answers 128 for a topic it refuses; no push would ever come."""
+        protocol._mqtt_topic = "/status/1/uid/model/us/"
+
+        DreameMowerCloudDevice._on_mqtt_client_subscribe(None, protocol, 1, (128,))
+
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+        assert "/status/1/uid/model/us/" in caplog.text
+
+    def test_a_granted_subscription_is_logged_at_debug(self, protocol, caplog):
+        protocol._mqtt_topic = "/status/1/uid/model/us/"
+
+        with caplog.at_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device"):
+            DreameMowerCloudDevice._on_mqtt_client_subscribe(None, protocol, 1, (0,))
+
+        assert [record.levelname for record in caplog.records] == ["DEBUG"]
+
+    def test_each_push_is_logged_at_debug(self, protocol, caplog):
+        protocol._mqtt_message_callback = Mock()
+        message = Mock(topic="/status/1/uid/model/us/")
+        message.payload.decode.return_value = '{"data": {"siid": 2, "piid": 1, "value": 6}}'
+
+        with caplog.at_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device"):
+            DreameMowerCloudDevice._on_mqtt_client_message(None, protocol, message)
+
+        assert 'Push on /status/1/uid/model/us/: {"data": {"siid": 2' in caplog.text
 
     def test_on_mqtt_client_connect_failure(self, protocol):
         """Test _on_mqtt_client_connect static method with failed connection."""
@@ -605,6 +684,25 @@ class TestDreameMowerCloudDevice:
             assert protocol._mqtt_connected_callback == connected_callback
             assert protocol._mqtt_disconnected_callback == disconnected_callback
             mock_client.connect.assert_called_once_with("mqtt.test.com", 8883, 50)
+            assert mock_client.on_subscribe is DreameMowerCloudDevice._on_mqtt_client_subscribe
+
+    @patch('custom_components.dreame_mower.dreame.cloud.cloud_device.mqtt_client.Client')
+    def test_connect_goes_to_the_app_broker_of_the_named_host(self, mock_mqtt_client, protocol):
+        with patch('custom_components.dreame_mower.dreame.cloud.cloud_base.DreameMowerCloudBase.connected', new_callable=PropertyMock, return_value=True), \
+                patch(_GETADDRINFO, return_value=[]):
+            protocol._initialize_mqtt_connection_state = Mock(return_value=True)
+            protocol._host = "10000.mt.us.iot.dreame.tech:19973"
+            protocol._uid = "test_uid"
+            protocol._refresh_mqtt_credentials = Mock(return_value=True)
+            mock_client = Mock()
+            mock_mqtt_client.return_value = mock_client
+
+            assert protocol.connect(Mock(), Mock(), Mock()) is True
+
+        mock_client.connect.assert_called_once_with("app.mt.us.iot.dreame.tech", 19973, 50)
+        assert mock_mqtt_client.call_args[0][1].endswith("app.mt.us.iot.dreame.tech")
+        # The cloud API is still addressed through the host it named.
+        assert protocol._host == "10000.mt.us.iot.dreame.tech:19973"
 
     def test_connect_not_logged_in(self, protocol):
         """Test connect method when not logged in."""
