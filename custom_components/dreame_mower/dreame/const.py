@@ -702,6 +702,7 @@ class DeviceStatus(IntEnum):
     UPDATING = 14
     CHARGING_PAUSED_HIGH_TEMPERATURE = 15  # Charging paused: battery temperature too high (issue #167)
     CHARGING_PAUSED_LOW_TEMPERATURE = 16  # Charging paused: battery temperature too low (issue #40)
+    REPOSITIONING = 19  # Finding its position again during a task (issue #273)
     MAINTENANCE_PAUSED = 75  # Paused at the maintenance point (issue #162)
 
 
@@ -718,6 +719,7 @@ STATUS_MAPPING: dict[int, str] = {
     DeviceStatus.UPDATING: "updating",
     DeviceStatus.CHARGING_PAUSED_HIGH_TEMPERATURE: "charging_paused_high_temperature",
     DeviceStatus.CHARGING_PAUSED_LOW_TEMPERATURE: "charging_paused_low_temperature",
+    DeviceStatus.REPOSITIONING: "repositioning",
     DeviceStatus.MAINTENANCE_PAUSED: "maintenance_paused"
 }
 
@@ -727,7 +729,7 @@ def map_status_to_activity(status: int) -> LawnMowerActivity:
     Keep mapping logic colocated with STATUS_MAPPING so behaviour is consistent
     across the integration.
     """
-    if status in [DeviceStatus.MOWING]:
+    if status in [DeviceStatus.MOWING, DeviceStatus.REPOSITIONING]:
         return LawnMowerActivity.MOWING
     elif status in [DeviceStatus.STANDBY, DeviceStatus.PAUSED, DeviceStatus.MAINTENANCE_PAUSED]:
         return LawnMowerActivity.PAUSED

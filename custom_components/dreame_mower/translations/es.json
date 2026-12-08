@@ -79,6 +79,7 @@
           "updating": "Actualización",
           "charging_paused_high_temperature": "Carga pausada: temperatura de batería demasiado alta",
           "charging_paused_low_temperature": "Carga pausada: temperatura de batería demasiado baja",
+          "repositioning": "Reposicionamiento",
           "maintenance_paused": "En pausa en el punto de mantenimiento"
         }
       },
