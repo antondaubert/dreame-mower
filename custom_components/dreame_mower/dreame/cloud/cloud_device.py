@@ -2,12 +2,47 @@ import base64
 import logging
 import json
 import random
+import socket
 import ssl
 from threading import Lock, Timer
 from paho.mqtt import client as mqtt_client
 from typing import Any, Optional, Callable, Dict
 
 from .cloud_base import DreameMowerCloudBase
+
+
+def mqtt_broker_host(host_name: str) -> str:
+    """The broker to connect to for the host the cloud names for a device.
+
+    That host, e.g. ``10000.mt.us.iot.dreame.tech``, may lead to a broker
+    that accepts the connection and the subscription but forwards no pushes.
+    The region's ``app.`` broker of the same domain carries them; where both
+    names lead to the same broker, nothing changes. A name without that
+    shape, or an ``app.`` name that does not exist, keeps the host as named.
+    A lookup that fails for another reason, such as a resolver not answering
+    yet, keeps the ``app.`` name: the client keeps its broker across
+    reconnects, so falling back then would hold it to the silent one.
+    Blocking: resolves the name.
+    """
+    labels = host_name.split(".")
+    if len(labels) < 4 or labels[1] != "mt" or labels[0] == "app":
+        return host_name
+    app_host = ".".join(["app", *labels[1:]])
+    try:
+        socket.getaddrinfo(app_host, None)
+    except socket.gaierror as ex:
+        if ex.errno in _NO_SUCH_NAME:
+            return host_name
+    except OSError:
+        pass
+    if app_host != host_name:
+        _LOGGER.info("Connecting to the MQTT broker %s for %s", app_host, host_name)
+    return app_host
+
+
+# Lookup errors that say the name does not exist, as opposed to failing to
+# answer. EAI_NODATA is not defined on every platform.
+_NO_SUCH_NAME = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,6 +92,8 @@ class DreameMowerCloudDevice:
         self._mqtt_disconnected_callback = None
         # The topic the pushes are subscribed on, for the log.
         self._mqtt_topic: Optional[str] = None
+        # The broker connected to, which may differ from the host the cloud names.
+        self._mqtt_broker: Optional[str] = None
         # Stream key not required for MQTT; removed to simplify state
         self._mqtt_client_key: Optional[str] = None        
         # Track if device is reachable via cloud API
@@ -144,7 +181,7 @@ class DreameMowerCloudDevice:
             self._mqtt_topic = (
                 f"/{self._cloud_base._api_strings[7]}/{self._device_id}/{self._uid}/{self._model}/{self._cloud_base._country}/"
             )
-            _LOGGER.debug("MQTT connected to %s, subscribing to %s", self._host, self._mqtt_topic)
+            _LOGGER.debug("MQTT connected to %s, subscribing to %s", self._mqtt_broker, self._mqtt_topic)
             client.subscribe(self._mqtt_topic)
             if self._mqtt_connected_callback:
                 try:
@@ -300,6 +337,8 @@ class DreameMowerCloudDevice:
             except ValueError:
                 _LOGGER.error("connect: Non-integer port in host '%s'", host_str)
                 return False
+            host_name = mqtt_broker_host(host_name)
+            self._mqtt_broker = f"{host_name}:{port}"
             self._mqtt_client = mqtt_client.Client(
                 mqtt_client.CallbackAPIVersion.VERSION1,  # type: ignore[attr-defined]
                 f"{self._cloud_base._api_strings[53]}{self._uid}{self._cloud_base._api_strings[54]}{DreameMowerCloudDevice.get_random_agent_id()}{self._cloud_base._api_strings[54]}{host_name}",
