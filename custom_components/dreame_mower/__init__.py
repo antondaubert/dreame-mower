@@ -32,6 +32,7 @@ from .const import (
 )
 from .coordinator import DreameMowerCoordinator
 from .config_flow import DEVICE_TYPE_SWBOT
+from .dreame.utils import move_legacy_cloud_files
 from .frontend import async_setup_frontend
 from .point_cloud import PointCloudStore, async_remove_point_clouds, point_cloud_dir
 from .battery_log import BatteryLog, battery_store
@@ -88,7 +89,11 @@ _RETIRED_ENTITY_KEYS = (
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Dreame Mower from a config entry."""
-    
+
+    # Earlier versions kept the files fetched from the cloud below www, where
+    # anyone can download them.
+    await hass.async_add_executor_job(move_legacy_cloud_files, hass.config.path())
+
     # Create coordinator
     coordinator = DreameMowerCoordinator(hass, entry=entry)
     

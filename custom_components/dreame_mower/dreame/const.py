@@ -556,6 +556,13 @@ AI_OBSTACLE_PHOTO_KIND = "ai_obs"
 # a folder per mower. Not below www: what lies there is served to anyone who
 # asks.
 AI_OBSTACLE_PHOTO_DIR = ("dreame_mower", "obstacle_photos")
+# Where files fetched from the cloud (task files, the mower's log packages)
+# are kept within the configuration directory, under their cloud path. Not
+# below www either: the log packages hold credentials, the task files the
+# layout of the garden.
+CLOUD_FILE_DIR = ("dreame_mower", "cloud_files")
+# Where earlier versions kept them; moved to CLOUD_FILE_DIR at setup.
+LEGACY_CLOUD_FILE_DIR = ("www", "dreame")
 # The recognised obstacles seen while mowing are kept there too, so a task's
 # details still show one the mower dropped before the task ended; the latest
 # this many are kept.
