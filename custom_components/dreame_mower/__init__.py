@@ -335,6 +335,12 @@ async def _async_read_device_settings(hass: HomeAssistant, coordinator: DreameMo
                 await read()
             except Exception as ex:
                 _LOGGER.warning("Initial %s fetch failed: %s", what, ex)
+
+        # The stop points are only read when their setting is on, which the
+        # first read above could not know yet: read them now it is known.
+        stop_point_setting = coordinator.stop_point_setting
+        if stop_point_setting and stop_point_setting["enabled"]:
+            await coordinator.async_refresh_map_extras(dock=False)
     finally:
         coordinator.async_mark_probed()
 
