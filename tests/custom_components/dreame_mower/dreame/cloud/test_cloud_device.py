@@ -177,6 +177,46 @@ class TestDreameMowerCloudDevice:
         mock_client.subscribe.assert_called_once()
         protocol._mqtt_connected_callback.assert_called_once()
 
+    def test_on_mqtt_client_connect_logs_the_topic_it_subscribes_to(self, protocol, caplog):
+        protocol._uid = "uid"
+        protocol._model = "dreame.mower.test"
+        mock_client = Mock()
+
+        with caplog.at_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device"):
+            DreameMowerCloudDevice._on_mqtt_client_connect(mock_client, protocol, None, 0)
+
+        topic = protocol._mqtt_topic
+        assert topic == f"/status/{protocol._device_id}/uid/dreame.mower.test/{protocol._cloud_base._country}/"
+        mock_client.subscribe.assert_called_once_with(topic)
+        assert f"subscribing to {topic}" in caplog.text
+
+    def test_a_refused_subscription_is_a_warning(self, protocol, caplog):
+        """The broker answers 128 for a topic it refuses; no push would ever come."""
+        protocol._mqtt_topic = "/status/1/uid/model/us/"
+
+        DreameMowerCloudDevice._on_mqtt_client_subscribe(None, protocol, 1, (128,))
+
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+        assert "/status/1/uid/model/us/" in caplog.text
+
+    def test_a_granted_subscription_is_logged_at_debug(self, protocol, caplog):
+        protocol._mqtt_topic = "/status/1/uid/model/us/"
+
+        with caplog.at_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device"):
+            DreameMowerCloudDevice._on_mqtt_client_subscribe(None, protocol, 1, (0,))
+
+        assert [record.levelname for record in caplog.records] == ["DEBUG"]
+
+    def test_each_push_is_logged_at_debug(self, protocol, caplog):
+        protocol._mqtt_message_callback = Mock()
+        message = Mock(topic="/status/1/uid/model/us/")
+        message.payload.decode.return_value = '{"data": {"siid": 2, "piid": 1, "value": 6}}'
+
+        with caplog.at_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device"):
+            DreameMowerCloudDevice._on_mqtt_client_message(None, protocol, message)
+
+        assert 'Push on /status/1/uid/model/us/: {"data": {"siid": 2' in caplog.text
+
     def test_on_mqtt_client_connect_failure(self, protocol):
         """Test _on_mqtt_client_connect static method with failed connection."""
         protocol._mqtt_client_connecting = True
@@ -605,6 +645,7 @@ class TestDreameMowerCloudDevice:
             assert protocol._mqtt_connected_callback == connected_callback
             assert protocol._mqtt_disconnected_callback == disconnected_callback
             mock_client.connect.assert_called_once_with("mqtt.test.com", 8883, 50)
+            assert mock_client.on_subscribe is DreameMowerCloudDevice._on_mqtt_client_subscribe
 
     def test_connect_not_logged_in(self, protocol):
         """Test connect method when not logged in."""

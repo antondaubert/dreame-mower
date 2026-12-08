@@ -55,6 +55,8 @@ class DreameMowerCloudDevice:
         self._mqtt_message_callback = None
         self._mqtt_connected_callback = None
         self._mqtt_disconnected_callback = None
+        # The topic the pushes are subscribed on, for the log.
+        self._mqtt_topic: Optional[str] = None
         # Stream key not required for MQTT; removed to simplify state
         self._mqtt_client_key: Optional[str] = None        
         # Track if device is reachable via cloud API
@@ -139,8 +141,11 @@ class DreameMowerCloudDevice:
         if rc == 0:
             if not self._mqtt_client_connected:
                 self._mqtt_client_connected = True
-            client.subscribe(
-                f"/{self._cloud_base._api_strings[7]}/{self._device_id}/{self._uid}/{self._model}/{self._cloud_base._country}/")
+            self._mqtt_topic = (
+                f"/{self._cloud_base._api_strings[7]}/{self._device_id}/{self._uid}/{self._model}/{self._cloud_base._country}/"
+            )
+            _LOGGER.debug("MQTT connected to %s, subscribing to %s", self._host, self._mqtt_topic)
+            client.subscribe(self._mqtt_topic)
             if self._mqtt_connected_callback:
                 try:
                     self._mqtt_connected_callback()
@@ -196,13 +201,23 @@ class DreameMowerCloudDevice:
             self._mqtt_reconnect_timer.start()
 
     @staticmethod
+    def _on_mqtt_client_subscribe(client, self, mid, granted_qos):
+        # The broker answers 128 for a subscription it refuses: then no push
+        # will ever arrive on that topic.
+        if any(qos >= 128 for qos in granted_qos):
+            _LOGGER.warning("The broker refused the subscription to %s: no live updates will arrive", self._mqtt_topic)
+        else:
+            _LOGGER.debug("Subscribed to %s (QoS %s)", self._mqtt_topic, list(granted_qos))
+
+    @staticmethod
     def _on_mqtt_client_message(client, self, message):
         # Receiving a message means the device is reachable
         self._device_reachable = True
-        
+
         if self._mqtt_message_callback:
             try:
                 payload = message.payload.decode("utf-8")
+                _LOGGER.debug("Push on %s: %.500s", message.topic, payload)
                 response = json.loads(payload)
                 if "data" in response and response["data"]:
                     self._mqtt_message_callback(response["data"])
@@ -294,6 +309,7 @@ class DreameMowerCloudDevice:
             self._mqtt_client.on_connect = DreameMowerCloudDevice._on_mqtt_client_connect
             self._mqtt_client.on_disconnect = DreameMowerCloudDevice._on_mqtt_client_disconnect
             self._mqtt_client.on_message = DreameMowerCloudDevice._on_mqtt_client_message
+            self._mqtt_client.on_subscribe = DreameMowerCloudDevice._on_mqtt_client_subscribe
             self._mqtt_client.reconnect_delay_set(1, 15)
             self._mqtt_client.tls_set(cert_reqs=ssl.CERT_NONE)
             self._mqtt_client.tls_insecure_set(True)
