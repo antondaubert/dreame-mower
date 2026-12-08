@@ -1,7 +1,7 @@
 """Tests for Dreame Mower integration setup."""
 
 from datetime import timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -86,6 +86,8 @@ def _make_coordinator() -> MagicMock:
     coordinator.async_update_online_status = AsyncMock(return_value=None)
     coordinator.async_disconnect_device = AsyncMock(return_value=None)
     coordinator.async_refresh_map_extras = AsyncMock(return_value=None)
+    # Unknown until the device settings are read, as on a real mower.
+    coordinator.stop_point_setting = None
     coordinator.async_fetch_rain_protection_end = AsyncMock(return_value=True)
     coordinator.device.async_check_reachable = AsyncMock(return_value=True)
     return coordinator
@@ -119,6 +121,34 @@ async def test_async_setup_entry_fetches_vector_map_for_mowers(hass, setup_front
     coordinator.async_fetch_schedules.assert_awaited_once()
     forward_entry_setups.assert_awaited_once()
     assert hass.data[DOMAIN][entry.entry_id][DATA_COORDINATOR] is coordinator
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected_calls"),
+    [
+        ({"enabled": True, "days": 7}, [call(), call(dock=False)]),
+        ({"enabled": False, "days": 7}, [call()]),
+        (None, [call()]),
+    ],
+)
+async def test_stop_points_are_read_once_the_device_settings_are_in(hass, setting, expected_calls):
+    """The first map extras read comes before the stop point setting is known."""
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+    coordinator = _make_coordinator()
+
+    async def fetch_device_settings():
+        coordinator.stop_point_setting = setting
+
+    coordinator.async_fetch_device_settings = AsyncMock(side_effect=fetch_device_settings)
+
+    with patch("custom_components.dreame_mower.DreameMowerCoordinator", return_value=coordinator), patch.object(
+        hass.config_entries, "async_forward_entry_setups", AsyncMock(return_value=None)
+    ):
+        assert await async_setup_entry(hass, entry) is True
+        await hass.async_block_till_done()
+
+    assert coordinator.async_refresh_map_extras.await_args_list == expected_calls
 
 
 async def test_stopping_home_assistant_drops_the_cloud_connection(hass):
