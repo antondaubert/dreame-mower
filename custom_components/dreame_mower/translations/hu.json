@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "Karbantartási állapot"
       },
+      "remaining_cleaning_time": {
+        "name": "Hátralévő tisztítási idő"
+      },
       "rain_protection_end": {
         "name": "Nyírás folytatása esővédelem után"
       },

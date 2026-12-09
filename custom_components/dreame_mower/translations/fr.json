@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "État de maintenance"
       },
+      "remaining_cleaning_time": {
+        "name": "Temps de nettoyage restant"
+      },
       "rain_protection_end": {
         "name": "Reprise de la tonte après protection pluie"
       },

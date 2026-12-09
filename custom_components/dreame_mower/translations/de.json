@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "Wartungszustand"
       },
+      "remaining_cleaning_time": {
+        "name": "Verbleibende Reinigungszeit"
+      },
       "rain_protection_end": {
         "name": "Mähen wird nach Regenschutz fortgesetzt"
       },

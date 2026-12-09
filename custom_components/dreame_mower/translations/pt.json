@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "Estado de manutenção"
       },
+      "remaining_cleaning_time": {
+        "name": "Tempo de limpeza restante"
+      },
       "rain_protection_end": {
         "name": "Retoma do corte após a proteção contra chuva"
       },

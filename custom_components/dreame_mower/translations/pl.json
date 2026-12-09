@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "Stan konserwacji"
       },
+      "remaining_cleaning_time": {
+        "name": "Pozostały czas czyszczenia"
+      },
       "rain_protection_end": {
         "name": "Wznowienie koszenia po ochronie przed deszczem"
       },

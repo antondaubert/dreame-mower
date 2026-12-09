@@ -21,6 +21,7 @@ from custom_components.dreame_mower.sensor import (
     DreameMowerProgressSensor,
     DreameMowerRainProtectionEndSensor,
     DreameMowerSignalSensor,
+    DreameSwbotRemainingTimeSensor,
 )
 from custom_components.dreame_mower.config_flow import (
     CONF_ACCOUNT_TYPE,
@@ -317,3 +318,22 @@ async def test_device_code_sensor_shows_an_error_as_one(mock_coordinator):
     mock_coordinator.device_code_details = MagicMock(return_value={"name": "CRASH_PLATE", "description": "Bumper error", "type": "error"})
 
     assert DreameMowerDeviceCodeSensor(mock_coordinator).icon == "mdi:alert-circle"
+
+
+async def test_pool_robot_remaining_time_sensor_reports_the_task_minutes(mock_coordinator):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.remaining_minutes = 42
+    sensor = DreameSwbotRemainingTimeSensor(mock_coordinator)
+
+    assert sensor.unique_id == "aa:bb:cc:dd:ee:ff_remaining_cleaning_time"
+    assert sensor.native_value == 42
+    assert sensor.native_unit_of_measurement == "min"
+
+
+async def test_pool_robot_remaining_time_sensor_is_unknown_for_other_devices(mock_coordinator):
+    mock_coordinator.device = MagicMock()
+    sensor = DreameSwbotRemainingTimeSensor(mock_coordinator)
+
+    assert sensor.native_value is None

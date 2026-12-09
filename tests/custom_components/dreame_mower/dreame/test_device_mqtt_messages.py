@@ -489,25 +489,139 @@ class TestDreameSwbotDeviceMqtt:
         assert pool_device._swbot_charging is False
         assert pool_device.status == "idle"
 
-    def test_pool_robot_status_cleaning(self, pool_device):
-        """Status code 4 means cleaning regardless of charging flag."""
-        # First set charging=True via 1:1
-        pool_device._handle_message({
-            "id": 1,
-            "method": "properties_changed",
-            "params": [{"piid": 1, "siid": 1, "value": [1, 0, 0, 0, 0, 0, 0, 0, 0, 202, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}]
-        })
-        assert pool_device._swbot_charging is True
+    @staticmethod
+    def _heartbeat(battery_byte: int, task_byte: int = 0, remaining: int = 0) -> dict:
+        """A 1:1 heartbeat: byte 9 charging/battery, bytes 11-12 remaining minutes, byte 13 task."""
+        value = [1, 0, 0, 0, 0, 0, 0, 0, 0, battery_byte, 190,
+                 remaining & 0xFF, remaining >> 8, task_byte, 0, 0, 0, 8, 189, 2]
+        return {"id": 1, "method": "properties_changed", "params": [{"piid": 1, "siid": 1, "value": value}]}
 
-        # Then set status=4 via 2:1
-        pool_device._handle_message({
-            "id": 2,
-            "method": "properties_changed",
-            "params": [{"piid": 1, "siid": 2, "value": 4}]
-        })
+    @staticmethod
+    def _status(code: int) -> dict:
+        return {"id": 2, "method": "properties_changed", "params": [{"piid": 1, "siid": 2, "value": code}]}
+
+    def test_pool_robot_status_cleaning_before_any_heartbeat(self, pool_device):
+        """Until a heartbeat arrives, status code 4 stands for cleaning."""
+        pool_device._handle_message(self._status(4))
 
         assert pool_device.status_code == 4
         assert pool_device.status == "cleaning"
+
+    def test_pool_robot_heartbeat_without_task_overrides_a_stale_cleaning_status(self, pool_device):
+        """Taken out mid-task and put on its charger, the robot reports no task while 2:1 still says 4."""
+        notifications = []
+        pool_device._handle_message(self._status(4))
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat(0x80 | 7))
+
+        assert pool_device.status_code == 4
+        assert pool_device.status == "charging"
+        assert ("status", 4) in notifications
+
+    def test_pool_robot_heartbeat_task_means_cleaning(self, pool_device):
+        """A task id in byte 13 means cleaning, whatever 2:1 says."""
+        pool_device._handle_message(self._status(0))
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21))
+
+        assert pool_device.status == "cleaning"
+
+    def test_pool_robot_heartbeat_task_start_raises_started(self, pool_device):
+        """A task id appearing after a heartbeat without one is a started task, announced once."""
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        def starts() -> int:
+            return len([v for name, v in notifications if name == "device_code_info" and v["code"] == "CLEAN_START"])
+
+        pool_device._handle_message(self._heartbeat(80))
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21))
+        pool_device._handle_message(self._heartbeat(79, task_byte=0x21))
+        assert starts() == 1
+
+        # The status the app sets for the same start is no second start.
+        pool_device._handle_message(self._status(4))
+        assert starts() == 1
+
+    def test_pool_robot_new_task_id_without_idle_between_is_a_start(self, pool_device):
+        """The end of the previous task may fall into a time the robot was offline."""
+        notifications = []
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21))
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x22))
+
+        assert [v["code"] for name, v in notifications if name == "device_code_info"] == ["CLEAN_START"]
+
+    def test_pool_robot_task_end_announces_the_status(self, pool_device):
+        """A task id going back to 0 ends cleaning; the status change is announced."""
+        notifications = []
+        pool_device._handle_message(self._heartbeat(0x80 | 50, task_byte=0x21))
+        assert pool_device.status == "cleaning"
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat(0x80 | 50))
+
+        assert pool_device.status == "charging"
+        assert [name for name, _ in notifications if name == "status"] == ["status"]
+
+    async def test_pool_robot_task_read_at_setup_is_no_start(self, pool_device):
+        """Setup reads the heartbeat; a task already running then is not announced as started."""
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+        pool_device._cloud_device.get_device_info = Mock(return_value={"latestStatus": 0})
+        pool_device._cloud_device.get_properties = Mock(return_value=[
+            {"siid": 1, "piid": 1, "code": 0, "value": self._heartbeat(80, task_byte=0x21)["params"][0]["value"]},
+        ])
+
+        await pool_device.fetch_device_info()
+
+        assert pool_device.status == "cleaning"
+        assert not [v for name, v in notifications if name == "device_code_info"]
+
+    def test_pool_robot_task_running_at_the_first_heartbeat_is_no_start(self, pool_device):
+        """A task already running when the first heartbeat arrives did not just start."""
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21))
+
+        assert pool_device.status == "cleaning"
+        assert not [v for name, v in notifications if name == "device_code_info"]
+
+    def test_pool_robot_heartbeat_above_100_keeps_the_reported_battery(self, pool_device):
+        """A heartbeat value above 100 is no battery level; the level 3:1 reports stands."""
+        pool_device._handle_message({
+            "id": 3, "method": "properties_changed", "params": [{"piid": 1, "siid": 3, "value": 61}],
+        })
+        pool_device._handle_message(self._heartbeat(0x80 | 101))
+
+        assert pool_device.battery_percent == 61
+        assert pool_device.status == "charging"
+
+    def test_pool_robot_remaining_minutes(self, pool_device):
+        """Bytes 11-12 carry the remaining minutes of the task, low byte first."""
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+        assert pool_device.remaining_minutes is None
+
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21, remaining=300))
+        pool_device._handle_message(self._heartbeat(79, task_byte=0x21, remaining=300))
+
+        assert pool_device.remaining_minutes == 300
+        assert notifications.count(("swbot_remaining_minutes", 300)) == 1
+
+    def test_pool_robot_short_heartbeat_leaves_the_task_unknown(self, pool_device):
+        """A heartbeat too short to hold the task keeps 2:1 deciding."""
+        pool_device._handle_message(self._status(4))
+        pool_device._handle_message({
+            "id": 1,
+            "method": "properties_changed",
+            "params": [{"piid": 1, "siid": 1, "value": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0x80 | 50]}],
+        })
+
+        assert pool_device.status == "cleaning"
+        assert pool_device.remaining_minutes is None
 
     def test_pool_robot_status_idle_when_no_charging_info(self, pool_device):
         """Status defaults to idle when no 1:1 data received yet and not cleaning."""
