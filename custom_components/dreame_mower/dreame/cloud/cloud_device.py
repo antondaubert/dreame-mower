@@ -4,6 +4,7 @@ import json
 import random
 import socket
 import ssl
+import time
 from threading import Lock, Timer
 from paho.mqtt import client as mqtt_client
 from typing import Any, Optional, Callable, Dict
@@ -59,6 +60,15 @@ _JPEG_START = b"\xff\xd8"
 RECONNECT_DELAY_SECONDS = 10
 MQTT_KEEPALIVE_SECONDS = 50
 
+# A broker can keep the connection and the subscription alive while it no
+# longer forwards any push, and only a new session brings them back. After
+# this long without a push the session is renewed; while the silence lasts,
+# each further renewal waits for the next step, the last one repeating.
+# Devices can be silent for long on their own (a pool robot under water), so
+# the steps keep that cheap.
+MQTT_SILENCE_RENEW_SECONDS = (10 * 60, 20 * 60, 30 * 60)
+MQTT_SILENCE_CHECK_SECONDS = 60
+
 
 class DreameMowerCloudDevice:
     # Instance attributes type hints (for mypy)
@@ -100,6 +110,18 @@ class DreameMowerCloudDevice:
         self._device_reachable = True
         # Keeps commands from overlapping, see send().
         self._send_lock = Lock()
+        # The broker connected to, split for building a new client.
+        self._mqtt_host_name: Optional[str] = None
+        self._mqtt_port: Optional[int] = None
+        # When the last push arrived (or the session started), monotonic, and
+        # how often the session was renewed since; see _check_mqtt_silence().
+        self._mqtt_last_push = time.monotonic()
+        self._mqtt_silence_renewals = 0
+        self._mqtt_silence_timer: Optional[Timer] = None
+        # Set while a session is wanted: from connect() until disconnect().
+        self._mqtt_watchdog_armed = False
+        # Keeps a session renewal and disconnect() from crossing.
+        self._mqtt_client_lock = Lock()
     @property
     def device_id(self) -> str:
         return self._device_id
@@ -116,12 +138,15 @@ class DreameMowerCloudDevice:
     def disconnect(self):
         """Disconnect both MQTT and cloud base."""
         # Cleanup MQTT-specific resources first
-        if self._mqtt_client is not None:
-            self._mqtt_client.loop_stop()
-            self._mqtt_client.disconnect()
-            self._mqtt_client = None
-            self._mqtt_client_connected = False
-            self._mqtt_client_connecting = False
+        with self._mqtt_client_lock:
+            self._mqtt_watchdog_armed = False
+            self._mqtt_silence_timer_cancel()
+            if self._mqtt_client is not None:
+                self._mqtt_client.loop_stop()
+                self._mqtt_client.disconnect()
+                self._mqtt_client = None
+                self._mqtt_client_connected = False
+                self._mqtt_client_connecting = False
         self._mqtt_message_callback = None
         self._mqtt_connected_callback = None
         self._mqtt_disconnected_callback = None
@@ -135,15 +160,19 @@ class DreameMowerCloudDevice:
             del self._mqtt_reconnect_timer
             self._mqtt_reconnect_timer = None
 
-    def _mqtt_reconnect_timer_task(self):
+    def _mqtt_reconnect_timer_task(self, client: Optional[mqtt_client.Client] = None):
         """Timer task to attempt MQTT reconnection if still disconnected.
 
         Previously this only flipped a flag and logged; now it will actively
         attempt a reconnect if the client object exists and we are still in a
-        connecting state.
+        connecting state. A timer set for a client that has since been
+        replaced does nothing.
         """
         self._mqtt_reconnect_timer_cancel()
-        if not self._mqtt_client:
+        current = self._mqtt_client
+        if not current:
+            return
+        if client is not None and client is not current:
             return
         if self._mqtt_client_connected:
             return  # Already connected
@@ -152,12 +181,112 @@ class DreameMowerCloudDevice:
             self._mqtt_client_connecting = True
         try:
             _LOGGER.debug("MQTT reconnect timer firing; attempting reconnect...")
-            self._mqtt_client.reconnect()
+            current.reconnect()
         except Exception as ex:
             _LOGGER.warning("MQTT reconnect attempt failed: %s", ex, exc_info=True)
             # Schedule another attempt
-            self._mqtt_reconnect_timer = Timer(RECONNECT_DELAY_SECONDS, self._mqtt_reconnect_timer_task)
+            self._mqtt_reconnect_timer = Timer(
+                RECONNECT_DELAY_SECONDS, self._mqtt_reconnect_timer_task, args=(current,)
+            )
             self._mqtt_reconnect_timer.start()
+
+    def _mqtt_silence_timer_cancel(self) -> None:
+        if self._mqtt_silence_timer is not None:
+            self._mqtt_silence_timer.cancel()
+            self._mqtt_silence_timer = None
+
+    def _mqtt_silence_timer_start(self) -> None:
+        self._mqtt_silence_timer_cancel()
+        timer = Timer(MQTT_SILENCE_CHECK_SECONDS, self._mqtt_silence_timer_task)
+        timer.daemon = True
+        self._mqtt_silence_timer = timer
+        timer.start()
+
+    def _mqtt_silence_timer_task(self) -> None:
+        try:
+            self._check_mqtt_silence(time.monotonic())
+        except Exception as ex:
+            _LOGGER.warning("MQTT silence check failed: %s", ex, exc_info=True)
+        with self._mqtt_client_lock:
+            if self._mqtt_watchdog_armed:
+                self._mqtt_silence_timer_start()
+
+    def _check_mqtt_silence(self, now: float) -> None:
+        """Renew the MQTT session once it has been silent for too long."""
+        if self._mqtt_client is None:
+            # A renewal that failed left no client: try again.
+            if self._mqtt_watchdog_armed:
+                self._renew_mqtt_session()
+            return
+        if not self._mqtt_client_connected:
+            # Not connected: the reconnect handling is in charge.
+            return
+        step = min(self._mqtt_silence_renewals, len(MQTT_SILENCE_RENEW_SECONDS) - 1)
+        silence = now - self._mqtt_last_push
+        if silence < MQTT_SILENCE_RENEW_SECONDS[step]:
+            return
+        # Only the first renewal of a silent stretch is worth an info line: a
+        # device that stays silent on its own would repeat it all day.
+        _LOGGER.log(
+            logging.INFO if self._mqtt_silence_renewals == 0 else logging.DEBUG,
+            "No push from the MQTT broker %s for %d min; renewing the session",
+            self._mqtt_broker, silence // 60,
+        )
+        self._mqtt_silence_renewals += 1
+        self._mqtt_last_push = now
+        self._renew_mqtt_session()
+
+    def _renew_mqtt_session(self) -> None:
+        """Replace the MQTT client with a new one: a new session and subscription.
+
+        The old client is detached first, so its going away does not count as
+        a disconnect of the device.
+        """
+        with self._mqtt_client_lock:
+            if not self._mqtt_watchdog_armed or self._mqtt_host_name is None or self._mqtt_port is None:
+                return
+            old_client = self._mqtt_client
+            self._mqtt_client = None
+            self._mqtt_client_connected = False
+            self._mqtt_client_connecting = False
+            self._mqtt_reconnect_timer_cancel()
+            if old_client is not None:
+                old_client.on_connect = None
+                old_client.on_disconnect = None
+                old_client.on_message = None
+                old_client.on_subscribe = None
+                old_client.loop_stop()
+                old_client.disconnect()
+            # The broker takes the cloud key as the password; a stale one
+            # would end the new session at once.
+            if self._cloud_base._key_expire and time.time() > self._cloud_base._key_expire:
+                self._cloud_base.connect()
+            client = self._create_mqtt_client(self._mqtt_host_name)
+            # Connecting in the client's loop keeps retrying until the
+            # broker takes the connection.
+            client.connect_async(self._mqtt_host_name, self._mqtt_port, MQTT_KEEPALIVE_SECONDS)
+            self._mqtt_client_connecting = True
+            self._mqtt_client = client
+            client.loop_start()
+
+    def _create_mqtt_client(self, host_name: str) -> mqtt_client.Client:
+        """Create an MQTT client with its callbacks and credentials, not yet connected."""
+        client = mqtt_client.Client(
+            mqtt_client.CallbackAPIVersion.VERSION1,  # type: ignore[attr-defined]
+            f"{self._cloud_base._api_strings[53]}{self._uid}{self._cloud_base._api_strings[54]}{DreameMowerCloudDevice.get_random_agent_id()}{self._cloud_base._api_strings[54]}{host_name}",
+            clean_session=True,
+            userdata=self,
+        )
+        client.on_connect = DreameMowerCloudDevice._on_mqtt_client_connect
+        client.on_disconnect = DreameMowerCloudDevice._on_mqtt_client_disconnect
+        client.on_message = DreameMowerCloudDevice._on_mqtt_client_message
+        client.on_subscribe = DreameMowerCloudDevice._on_mqtt_client_subscribe
+        client.reconnect_delay_set(1, 15)
+        client.tls_set(cert_reqs=ssl.CERT_NONE)
+        client.tls_insecure_set(True)
+        self._mqtt_client_key = self._cloud_base._key
+        client.username_pw_set(self._cloud_base._uuid, self._mqtt_client_key)
+        return client
 
     def _refresh_mqtt_credentials(self) -> bool:
         """Update MQTT client authentication if new credentials are available.
@@ -178,6 +307,9 @@ class DreameMowerCloudDevice:
         if rc == 0:
             if not self._mqtt_client_connected:
                 self._mqtt_client_connected = True
+            # The silence counts from here: time spent disconnected is the
+            # reconnect handling's business.
+            self._mqtt_last_push = time.monotonic()
             self._mqtt_topic = (
                 f"/{self._cloud_base._api_strings[7]}/{self._device_id}/{self._uid}/{self._model}/{self._cloud_base._country}/"
             )
@@ -234,7 +366,9 @@ class DreameMowerCloudDevice:
         # Always (re)schedule timer if we are not connected
         if not self._mqtt_client_connected:
             self._mqtt_reconnect_timer_cancel()
-            self._mqtt_reconnect_timer = Timer(RECONNECT_DELAY_SECONDS, self._mqtt_reconnect_timer_task)
+            self._mqtt_reconnect_timer = Timer(
+                RECONNECT_DELAY_SECONDS, self._mqtt_reconnect_timer_task, args=(client,)
+            )
             self._mqtt_reconnect_timer.start()
 
     @staticmethod
@@ -250,6 +384,8 @@ class DreameMowerCloudDevice:
     def _on_mqtt_client_message(client, self, message):
         # Receiving a message means the device is reachable
         self._device_reachable = True
+        self._mqtt_last_push = time.monotonic()
+        self._mqtt_silence_renewals = 0
 
         if self._mqtt_message_callback:
             try:
@@ -317,7 +453,9 @@ class DreameMowerCloudDevice:
                     _LOGGER.warning("connect: immediate MQTT reconnect failed: %s", ex, exc_info=True)
                     # Schedule a delayed retry
                     self._mqtt_reconnect_timer_cancel()
-                    self._mqtt_reconnect_timer = Timer(RECONNECT_DELAY_SECONDS, self._mqtt_reconnect_timer_task)
+                    self._mqtt_reconnect_timer = Timer(
+                        RECONNECT_DELAY_SECONDS, self._mqtt_reconnect_timer_task, args=(self._mqtt_client,)
+                    )
                     self._mqtt_reconnect_timer.start()
             return True
         
@@ -339,22 +477,17 @@ class DreameMowerCloudDevice:
                 return False
             host_name = mqtt_broker_host(host_name)
             self._mqtt_broker = f"{host_name}:{port}"
-            self._mqtt_client = mqtt_client.Client(
-                mqtt_client.CallbackAPIVersion.VERSION1,  # type: ignore[attr-defined]
-                f"{self._cloud_base._api_strings[53]}{self._uid}{self._cloud_base._api_strings[54]}{DreameMowerCloudDevice.get_random_agent_id()}{self._cloud_base._api_strings[54]}{host_name}",
-                clean_session=True,
-                userdata=self,
-            )
-            self._mqtt_client.on_connect = DreameMowerCloudDevice._on_mqtt_client_connect
-            self._mqtt_client.on_disconnect = DreameMowerCloudDevice._on_mqtt_client_disconnect
-            self._mqtt_client.on_message = DreameMowerCloudDevice._on_mqtt_client_message
-            self._mqtt_client.on_subscribe = DreameMowerCloudDevice._on_mqtt_client_subscribe
-            self._mqtt_client.reconnect_delay_set(1, 15)
-            self._mqtt_client.tls_set(cert_reqs=ssl.CERT_NONE)
-            self._mqtt_client.tls_insecure_set(True)
-            self._refresh_mqtt_credentials()
-            self._mqtt_client.connect(host_name, port, MQTT_KEEPALIVE_SECONDS)
-            self._mqtt_client.loop_start()
+            self._mqtt_host_name = host_name
+            self._mqtt_port = port
+            client = self._create_mqtt_client(host_name)
+            self._mqtt_client = client
+            client.connect(host_name, port, MQTT_KEEPALIVE_SECONDS)
+            client.loop_start()
+            with self._mqtt_client_lock:
+                self._mqtt_last_push = time.monotonic()
+                self._mqtt_silence_renewals = 0
+                self._mqtt_watchdog_armed = True
+                self._mqtt_silence_timer_start()
             return True
         except Exception as e:
             _LOGGER.error("MQTT client connection failed. error: %s", e)
@@ -435,17 +568,19 @@ class DreameMowerCloudDevice:
         _LOGGER.warning("get_device_info: Device with ID %s not found in devices list", self._device_id)
         return None
 
-    def send(self, method: str, parameters: Any, retry_count: int = 2) -> Any:
+    def send(self, method: str, parameters: Any, retry_count: int = 2, quiet_offline: bool = False) -> Any:
         """Send one command to the device and return what it answered.
 
         The cloud pairs a command with the device's answer by the request ID the
         command carries, so only one command may be in flight at a time: two that
         overlap take the same ID and are then answered with each other's reply.
+        With quiet_offline, an offline device is logged at debug only, for
+        callers that expect it to be offline at times.
         """
         with self._send_lock:
-            return self._send(method, parameters, retry_count)
+            return self._send(method, parameters, retry_count, quiet_offline)
 
-    def _send(self, method: str, parameters: Any, retry_count: int = 2) -> Any:
+    def _send(self, method: str, parameters: Any, retry_count: int = 2, quiet_offline: bool = False) -> Any:
         host = ""
         if self._host and len(self._host):
             host = f"-{self._host.split('.')[0]}"
@@ -469,7 +604,8 @@ class DreameMowerCloudDevice:
         # Handle device offline/timeout specifically
         if api_response and api_response.get("code") == 80001:
             self._device_reachable = False
-            _LOGGER.warning(
+            _LOGGER.log(
+                logging.DEBUG if quiet_offline else logging.WARNING,
                 "DreameMowerCloudDevice.send device offline (80001): %s", api_response)
             raise TimeoutError(
                 f"Device offline: {api_response.get('msg', 'Device may be offline and command sending timed out')}")
@@ -563,8 +699,8 @@ class DreameMowerCloudDevice:
             retry_count=0,
         )
 
-    def get_properties(self, parameters: Any = None, retry_count: int = 1) -> Any:
-        return self.send("get_properties", parameters=parameters, retry_count=retry_count)
+    def get_properties(self, parameters: Any = None, retry_count: int = 1, quiet_offline: bool = False) -> Any:
+        return self.send("get_properties", parameters=parameters, retry_count=retry_count, quiet_offline=quiet_offline)
 
     def action(self, siid: int, aiid: int, parameters=[], retry_count: int = 2) -> Any:
         if parameters is None:

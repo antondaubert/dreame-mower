@@ -293,7 +293,7 @@ class TestDreameMowerCloudDevice:
             # After disconnect handler, we expect reconnect attempt; connecting flag True
             assert protocol._mqtt_client_connecting is True
             mock_client.reconnect.assert_called_once()
-            mock_timer.assert_called_once_with(10, protocol._mqtt_reconnect_timer_task)
+            mock_timer.assert_called_once_with(10, protocol._mqtt_reconnect_timer_task, args=(mock_client,))
             mock_timer_instance.start.assert_called_once()
 
     def test_on_mqtt_client_disconnect_callback_invoked(self, protocol):
@@ -664,7 +664,8 @@ class TestDreameMowerCloudDevice:
     def test_connect_success(self, mock_mqtt_client, protocol):
         """Test connect method with successful connection."""
         # Mock the cloud base connected property to return True
-        with patch('custom_components.dreame_mower.dreame.cloud.cloud_base.DreameMowerCloudBase.connected', new_callable=PropertyMock, return_value=True):
+        with patch('custom_components.dreame_mower.dreame.cloud.cloud_base.DreameMowerCloudBase.connected', new_callable=PropertyMock, return_value=True), \
+                patch('custom_components.dreame_mower.dreame.cloud.cloud_device.Timer') as timer_class:
             protocol._initialize_mqtt_connection_state = Mock(return_value=True)
             protocol._host = "mqtt.test.com:8883"
             protocol._uid = "test_uid"
@@ -685,11 +686,15 @@ class TestDreameMowerCloudDevice:
             assert protocol._mqtt_disconnected_callback == disconnected_callback
             mock_client.connect.assert_called_once_with("mqtt.test.com", 8883, 50)
             assert mock_client.on_subscribe is DreameMowerCloudDevice._on_mqtt_client_subscribe
+            # The silence watchdog runs alongside the session.
+            timer_class.assert_called_once_with(60, protocol._mqtt_silence_timer_task)
+            timer_class.return_value.start.assert_called_once()
 
     @patch('custom_components.dreame_mower.dreame.cloud.cloud_device.mqtt_client.Client')
     def test_connect_goes_to_the_app_broker_of_the_named_host(self, mock_mqtt_client, protocol):
         with patch('custom_components.dreame_mower.dreame.cloud.cloud_base.DreameMowerCloudBase.connected', new_callable=PropertyMock, return_value=True), \
-                patch(_GETADDRINFO, return_value=[]):
+                patch(_GETADDRINFO, return_value=[]), \
+                patch('custom_components.dreame_mower.dreame.cloud.cloud_device.Timer'):
             protocol._initialize_mqtt_connection_state = Mock(return_value=True)
             protocol._host = "10000.mt.us.iot.dreame.tech:19973"
             protocol._uid = "test_uid"
@@ -790,7 +795,7 @@ class TestDreameMowerCloudDevice:
         result = protocol.get_properties(["1.1", "1.2"])
 
         protocol.send.assert_called_once_with(
-            "get_properties", parameters=["1.1", "1.2"], retry_count=1
+            "get_properties", parameters=["1.1", "1.2"], retry_count=1, quiet_offline=False
         )
         assert result == {"1.1": "value1"}
 
@@ -973,3 +978,191 @@ class TestPostJson:
 
         assert base.post_json("a/b", {}, 5) == (200, {"code": 0})
         base.connect.assert_called_once()
+
+
+_CLIENT = "custom_components.dreame_mower.dreame.cloud.cloud_device.mqtt_client.Client"
+
+
+class TestMqttSilence:
+    """A session the broker keeps open but no longer forwards pushes on is renewed."""
+
+    @pytest.fixture
+    def device(self):
+        device = DreameMowerCloudDevice("user", "pass", "us", "dreame", "123")
+        device._uid = "uid"
+        device._model = "dreame.swbot.g2509"
+        device._mqtt_host_name = "app.mt.us.iot.dreame.tech"
+        device._mqtt_port = 19973
+        device._mqtt_client = Mock()
+        device._mqtt_client_connected = True
+        device._mqtt_watchdog_armed = True
+        device._mqtt_last_push = 1000.0
+        return device
+
+    def test_the_old_client_is_detached_before_it_goes(self, device):
+        """Its going away must not reach the device as a disconnect."""
+        old = device._mqtt_client
+        disconnected = Mock()
+        device._mqtt_disconnected_callback = disconnected
+
+        def disconnect():
+            # paho reports the disconnect from within disconnect() once the loop is stopped.
+            if old.on_disconnect is not None:
+                old.on_disconnect(old, device, 0)
+
+        old.disconnect.side_effect = disconnect
+        old.on_disconnect = DreameMowerCloudDevice._on_mqtt_client_disconnect
+        with patch(_CLIENT):
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+
+        assert old.on_disconnect is None
+        assert old.on_message is None
+        disconnected.assert_not_called()
+
+    def test_a_failed_reconnect_retries_on_the_client_it_tried(self, device):
+        """A renewal while the attempt fails does not hand the retry to the new client."""
+        old = device._mqtt_client
+        device._mqtt_client_connected = False
+        new = Mock()
+
+        def fail_after_renewal():
+            device._mqtt_client = new
+            raise OSError("refused")
+
+        old.reconnect.side_effect = fail_after_renewal
+        with patch("custom_components.dreame_mower.dreame.cloud.cloud_device.Timer") as timer_class:
+            device._mqtt_reconnect_timer_task(old)
+        assert timer_class.call_args.kwargs["args"] == (old,)
+
+    def test_a_failed_renewal_is_tried_again(self, device):
+        with patch(_CLIENT, side_effect=OSError("no socket")):
+            with pytest.raises(OSError):
+                device._check_mqtt_silence(1000.0 + 10 * 60)
+        assert device._mqtt_client is None
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 11 * 60)
+        assert device._mqtt_client is client_class.return_value
+        client_class.return_value.connect_async.assert_called_once()
+
+    def test_the_watchdog_keeps_running_after_a_failed_renewal(self, device):
+        with patch.object(device, "_renew_mqtt_session", side_effect=OSError("no socket")), \
+             patch("custom_components.dreame_mower.dreame.cloud.cloud_device.Timer") as timer_class:
+            device._mqtt_client = None
+            device._mqtt_silence_timer_task()
+        timer_class.return_value.start.assert_called_once()
+
+    def test_a_reconnect_timer_of_a_replaced_client_does_nothing(self, device):
+        old = device._mqtt_client
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+            device._mqtt_reconnect_timer_task(old)
+        client_class.return_value.reconnect.assert_not_called()
+        old.reconnect.assert_not_called()
+
+    def test_only_the_first_renewal_of_a_silent_stretch_is_logged_at_info(self, device, caplog):
+        caplog.set_level("DEBUG", logger="custom_components.dreame_mower.dreame.cloud.cloud_device")
+        with patch(_CLIENT):
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+            device._mqtt_client_connected = True
+            device._check_mqtt_silence(1000.0 + 30 * 60)
+        levels = [r.levelname for r in caplog.records if "renewing the session" in r.message]
+        assert levels == ["INFO", "DEBUG"]
+
+    def test_no_renewal_after_disconnect(self, device):
+        device.disconnect()
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 60 * 60)
+        client_class.assert_not_called()
+
+    def test_a_silent_session_is_replaced_by_a_new_client(self, device):
+        old = device._mqtt_client
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+
+        old.loop_stop.assert_called_once()
+        old.disconnect.assert_called_once()
+        new = client_class.return_value
+        assert device._mqtt_client is new
+        new.loop_start.assert_called_once()
+        new.connect_async.assert_called_once_with("app.mt.us.iot.dreame.tech", 19973, 50)
+        assert device._mqtt_client_connected is False
+
+    def test_a_session_with_recent_pushes_is_kept(self, device):
+        old = device._mqtt_client
+        message = Mock(payload=b'{"data": {}}')
+        DreameMowerCloudDevice._on_mqtt_client_message(None, device, message)
+        pushed_at = device._mqtt_last_push
+
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(pushed_at + 10 * 60 - 1)
+
+        client_class.assert_not_called()
+        assert device._mqtt_client is old
+
+    def test_renewals_wait_longer_while_the_silence_lasts(self, device):
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+            device._mqtt_client_connected = True
+            # The next renewal waits 20 minutes, then each one 30.
+            device._check_mqtt_silence(1000.0 + 10 * 60 + 20 * 60 - 1)
+            assert client_class.call_count == 1
+            device._check_mqtt_silence(1000.0 + 10 * 60 + 20 * 60)
+            assert client_class.call_count == 2
+            device._mqtt_client_connected = True
+            device._check_mqtt_silence(1000.0 + 30 * 60 + 30 * 60)
+            device._mqtt_client_connected = True
+            device._check_mqtt_silence(1000.0 + 60 * 60 + 30 * 60)
+        assert client_class.call_count == 4
+
+    def test_a_push_resets_the_wait(self, device):
+        with patch(_CLIENT):
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+        device._mqtt_client_connected = True
+        DreameMowerCloudDevice._on_mqtt_client_message(None, device, Mock(payload=b'{"data": {}}'))
+        assert device._mqtt_silence_renewals == 0
+
+    def test_a_disconnected_session_is_left_to_the_reconnect(self, device):
+        device._mqtt_client_connected = False
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 60 * 60)
+        client_class.assert_not_called()
+
+    def test_the_silence_counts_from_the_connection(self, device):
+        DreameMowerCloudDevice._on_mqtt_client_connect(Mock(), device, {}, 0)
+        connected_at = device._mqtt_last_push
+        assert connected_at > 1000.0
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(connected_at + 60)
+        client_class.assert_not_called()
+
+    def test_an_expired_cloud_key_is_renewed_first(self, device):
+        device._cloud_base._key_expire = time.time() - 1
+        device._cloud_base.connect = Mock()
+        with patch(_CLIENT):
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+        device._cloud_base.connect.assert_called_once()
+
+    def test_the_new_client_gets_the_credentials(self, device):
+        device._cloud_base._key = "key"
+        device._cloud_base._uuid = "uuid"
+        device._mqtt_client_key = "key"
+        with patch(_CLIENT) as client_class:
+            device._check_mqtt_silence(1000.0 + 10 * 60)
+        client_class.return_value.username_pw_set.assert_called_once_with("uuid", "key")
+
+    def test_disconnect_stops_the_watchdog(self, device):
+        timer = Mock()
+        device._mqtt_silence_timer = timer
+        device.disconnect()
+        timer.cancel.assert_called_once()
+        assert device._mqtt_silence_timer is None
+
+    def test_the_watchdog_rearms_until_disconnect(self, device):
+        with patch.object(device, "_check_mqtt_silence"), \
+             patch("custom_components.dreame_mower.dreame.cloud.cloud_device.Timer") as timer_class:
+            device._mqtt_silence_timer_task()
+            timer_class.return_value.start.assert_called_once()
+            device.disconnect()
+            timer_class.reset_mock()
+            device._mqtt_silence_timer_task()
+            timer_class.return_value.start.assert_not_called()

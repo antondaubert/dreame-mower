@@ -5924,7 +5924,8 @@ class DreameSwbotDevice(DreameMowerDevice):
       1:1  heartbeat byte array, reported by the robot itself:
            byte 9      bit 7 = charging flag, bits 0-6 = battery % (values above
                        100 are no level; 3:1 holds it then)
-           bytes 11-12 remaining minutes of the task (little-endian)
+           bytes 11-12 remaining minutes of the task (little-endian; 0 on
+                       robots that don't count down)
            byte 13     bits 0-3 = task id (0 = no task), bits 4-7 = clean mode
 
     The heartbeat decides whether the robot cleans; 2:1 only stands in until
@@ -5948,6 +5949,12 @@ class DreameSwbotDevice(DreameMowerDevice):
         self._swbot_charging: bool | None = None
         self._swbot_task_id: int | None = None
         self._swbot_remaining_minutes: int | None = None
+        # Set once fetch_device_info() has read the state at setup.
+        self._swbot_state_read = False
+        # Heartbeats decoded so far; see _read_swbot_1_1().
+        self._swbot_1_1_seen = 0
+        self._swbot_decode_lock = threading.Lock()
+        self._swbot_reread_lock = threading.Lock()
 
     @property
     def status(self) -> str:
@@ -5964,7 +5971,7 @@ class DreameSwbotDevice(DreameMowerDevice):
 
     @property
     def remaining_minutes(self) -> int | None:
-        """Remaining minutes of the task as the heartbeat reports them; None until known."""
+        """Remaining minutes of the task as the heartbeat reports them; None until known or when it reports 0."""
         return self._swbot_remaining_minutes
 
     async def fetch_device_info(self) -> dict[str, Any] | None:
@@ -5974,24 +5981,68 @@ class DreameSwbotDevice(DreameMowerDevice):
         # Read 1:1 via get_properties to populate _swbot_charging immediately.
         try:
             loop = asyncio.get_event_loop()
-            props = await loop.run_in_executor(
-                None,
-                lambda: self._cloud_device.get_properties(
-                    [{"siid": PROPERTY_1_1.siid, "piid": PROPERTY_1_1.piid}]
-                ),
-            )
-            if isinstance(props, list) and props:
-                entry = props[0]
-                if entry.get("code", -1) == 0:
-                    self._decode_swbot_1_1(entry["value"])
+            await loop.run_in_executor(None, self._read_swbot_1_1)
         except Exception as ex:
             _LOGGER.warning("DreameSwbotDevice: failed to fetch initial 1:1 state: %s", ex)
+        self._swbot_state_read = True
         return result
 
-    def _decode_swbot_1_1(self, value: list[int]) -> None:
-        """Decode the 1:1 heartbeat byte array: charging, battery and the task."""
+    def _read_swbot_1_1(self, quiet_offline: bool = False) -> None:
+        """Read the 1:1 heartbeat and decode it. Blocking.
+
+        A heartbeat pushed while the read is under way is newer than its
+        answer, which is then dropped.
+        """
+        seen = self._swbot_1_1_seen
+        props = self._cloud_device.get_properties(
+            [{"siid": PROPERTY_1_1.siid, "piid": PROPERTY_1_1.piid}],
+            quiet_offline=quiet_offline,
+        )
+        if isinstance(props, list) and props:
+            entry = props[0]
+            if entry.get("code", -1) == 0:
+                self._decode_swbot_1_1(entry["value"], if_seen=seen)
+
+    def _handle_connected(self) -> None:
+        """Read the heartbeat again on each new session.
+
+        Pushes missed while the session was down are not delivered later, so
+        the state is read once instead of waiting for the next heartbeat. The
+        first session is left to fetch_device_info().
+        """
+        super()._handle_connected()
+        if self._swbot_state_read:
+            threading.Thread(target=self._reread_swbot_1_1, daemon=True).start()
+
+    def _reread_swbot_1_1(self) -> None:
+        # One read at a time: sessions that come and go quickly must not
+        # queue reads in front of the commands.
+        if not self._swbot_reread_lock.acquire(blocking=False):
+            return
+        try:
+            # Under water the robot is offline, so a failed read is expected.
+            self._read_swbot_1_1(quiet_offline=True)
+        except Exception as ex:
+            _LOGGER.debug("DreameSwbotDevice: could not read 1:1 after reconnecting: %s", ex)
+        finally:
+            self._swbot_reread_lock.release()
+
+    def _decode_swbot_1_1(self, value: list[int], if_seen: int | None = None) -> None:
+        """Decode the 1:1 heartbeat byte array: charging, battery and the task.
+
+        Pushes and reads decode from different threads, so one at a time. With
+        if_seen, the value is dropped unless the heartbeats decoded so far
+        still number if_seen.
+        """
+        with self._swbot_decode_lock:
+            if if_seen is not None and if_seen != self._swbot_1_1_seen:
+                return
+            self._decode_swbot_1_1_locked(value)
+
+    def _decode_swbot_1_1_locked(self, value: list[int]) -> None:
         if not isinstance(value, (list, tuple)) or len(value) <= 9:
             return
+        self._swbot_1_1_seen += 1
         old_status = self.status
         byte9 = int(value[9])
         self._swbot_charging = bool(byte9 & 0x80)
@@ -6005,7 +6056,11 @@ class DreameSwbotDevice(DreameMowerDevice):
                 self._notify_property_change(BATTERY_PROPERTY.name, battery)
 
         if len(value) > 13:
-            remaining = int(value[11]) | int(value[12]) << 8
+            # 0 is no figure: robots that don't count down report 0 all
+            # through a task, so it reads as unknown, not as a finished task.
+            remaining: int | None = int(value[11]) | int(value[12]) << 8
+            if remaining == 0:
+                remaining = None
             if remaining != self._swbot_remaining_minutes:
                 self._swbot_remaining_minutes = remaining
                 self._notify_property_change(self.REMAINING_MINUTES_PROPERTY_NAME, remaining)
