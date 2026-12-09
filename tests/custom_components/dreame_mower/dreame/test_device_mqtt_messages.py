@@ -17,6 +17,7 @@ are properly handled.
 import pytest
 from unittest.mock import Mock, patch
 
+from custom_components.dreame_mower.dreame.cloud.cloud_device import DreameMowerCloudDevice
 from custom_components.dreame_mower.dreame.device import DreameMowerDevice, DreameSwbotDevice
 
 
@@ -579,6 +580,74 @@ class TestDreameSwbotDeviceMqtt:
         assert pool_device.status == "cleaning"
         assert not [v for name, v in notifications if name == "device_code_info"]
 
+    def _run_threads_inline(self):
+        """Run the threads the device starts at once, in the test's thread."""
+        def thread(target, daemon=None):
+            return Mock(start=target)
+        return patch("custom_components.dreame_mower.dreame.device.threading.Thread", side_effect=thread)
+
+    async def test_pool_robot_reconnect_reads_the_heartbeat(self, pool_device):
+        """A new session reads the state instead of waiting for the next heartbeat."""
+        pool_device._cloud_device.get_device_info = Mock(return_value={"latestStatus": 4})
+        pool_device._cloud_device.get_properties = Mock(return_value=[
+            {"siid": 1, "piid": 1, "code": 0, "value": self._heartbeat(80, task_byte=0x21)["params"][0]["value"]},
+        ])
+        await pool_device.fetch_device_info()
+        assert pool_device.status == "cleaning"
+        pool_device._cloud_device.get_properties = Mock(return_value=[
+            {"siid": 1, "piid": 1, "code": 0, "value": self._heartbeat(0x80 | 60)["params"][0]["value"]},
+        ])
+
+        with self._run_threads_inline():
+            pool_device._handle_connected()
+
+        assert pool_device.status == "charging"
+        assert pool_device.battery_percent == 60
+
+    def test_pool_robot_first_session_leaves_the_read_to_setup(self, pool_device):
+        pool_device._cloud_device.get_properties = Mock()
+        with self._run_threads_inline():
+            pool_device._handle_connected()
+        pool_device._cloud_device.get_properties.assert_not_called()
+
+    async def test_pool_robot_failed_read_after_reconnect_is_quiet(self, pool_device, caplog):
+        """Under water the robot is offline: the cloud answers 80001, which is no warning."""
+        cloud = DreameMowerCloudDevice("user", "pass", "us", "dreame", "test_swbot")
+        cloud._cloud_base._api_call = Mock(return_value={"code": 80001, "msg": "device offline"})
+        pool_device._cloud_device = cloud
+        pool_device._swbot_state_read = True
+
+        with self._run_threads_inline():
+            pool_device._handle_connected()
+
+        cloud._cloud_base._api_call.assert_called_once()
+        assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
+
+    def test_pool_robot_read_answer_older_than_a_push_is_dropped(self, pool_device):
+        """A heartbeat pushed while the read is under way is newer than the read's answer."""
+        stale = self._heartbeat(80)["params"][0]["value"]
+
+        def read(*args, **kwargs):
+            pool_device._handle_message(self._heartbeat(80, task_byte=0x21))
+            return [{"siid": 1, "piid": 1, "code": 0, "value": stale}]
+
+        pool_device._cloud_device.get_properties = Mock(side_effect=read)
+        pool_device._read_swbot_1_1()
+
+        assert pool_device.status == "cleaning"
+
+    def test_pool_robot_rereads_do_not_pile_up(self, pool_device):
+        """While one read is under way, a further session starts none."""
+        pool_device._swbot_state_read = True
+        pool_device._cloud_device.get_properties = Mock(return_value=None)
+        pool_device._swbot_reread_lock.acquire()
+        try:
+            with self._run_threads_inline():
+                pool_device._handle_connected()
+        finally:
+            pool_device._swbot_reread_lock.release()
+        pool_device._cloud_device.get_properties.assert_not_called()
+
     def test_pool_robot_task_running_at_the_first_heartbeat_is_no_start(self, pool_device):
         """A task already running when the first heartbeat arrives did not just start."""
         notifications = []
@@ -610,6 +679,13 @@ class TestDreameSwbotDeviceMqtt:
 
         assert pool_device.remaining_minutes == 300
         assert notifications.count(("swbot_remaining_minutes", 300)) == 1
+
+    def test_pool_robot_zero_remaining_minutes_read_as_unknown(self, pool_device):
+        """A robot that doesn't count down sends 0 all through a task: no figure, not '0 min'."""
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21, remaining=300))
+        pool_device._handle_message(self._heartbeat(80, task_byte=0x21, remaining=0))
+
+        assert pool_device.remaining_minutes is None
 
     def test_pool_robot_short_heartbeat_leaves_the_task_unknown(self, pool_device):
         """A heartbeat too short to hold the task keeps 2:1 deciding."""
