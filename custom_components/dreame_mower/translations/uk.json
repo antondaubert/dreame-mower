@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "Стан обслуговування"
       },
+      "remaining_cleaning_time": {
+        "name": "Залишок часу прибирання"
+      },
       "rain_protection_end": {
         "name": "Відновлення скошування після захисту від дощу"
       },

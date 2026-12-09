@@ -10,11 +10,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
+from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTime
 
 from .const import DATA_COORDINATOR, DOMAIN
 from .coordinator import DreameMowerCoordinator
-from .dreame.device import CONSUMABLE_COUNTER_TOTAL_MINUTES
+from .dreame.device import CONSUMABLE_COUNTER_TOTAL_MINUTES, DreameSwbotDevice
 from .dreame.property.property_misc import TASK_STATUS_OPTIONS
 from .entity import DreameMowerEntity
 from .config_flow import DEVICE_TYPE_SWBOT
@@ -35,6 +35,7 @@ async def async_setup_entry(
             DreameMowerBatterySensor(coordinator),
             DreameMowerStatusSensor(coordinator),
             DreameMowerAccountSensor(coordinator),
+            DreameSwbotRemainingTimeSensor(coordinator),
         ]
     else:
         # Full mower sensor set
@@ -99,6 +100,25 @@ class DreameMowerStatusSensor(DreameMowerEntity, SensorEntity):
     def native_value(self) -> str | None:
         """Return the mower status."""
         return self.coordinator.device_status
+
+
+class DreameSwbotRemainingTimeSensor(DreameMowerEntity, SensorEntity):
+    """How long the pool robot's task still takes, as the robot reports it."""
+
+    _attr_translation_key = "remaining_cleaning_time"
+    _attr_icon = "mdi:timer-sand"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(self, coordinator: DreameMowerCoordinator) -> None:
+        """Initialize the remaining time sensor."""
+        super().__init__(coordinator, "remaining_cleaning_time")
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the remaining minutes of the running task."""
+        device = self.coordinator.device
+        return device.remaining_minutes if isinstance(device, DreameSwbotDevice) else None
 
 
 class DreameMowerAccountSensor(DreameMowerEntity, SensorEntity):

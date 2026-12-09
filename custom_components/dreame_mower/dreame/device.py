@@ -5917,13 +5917,25 @@ class DreameSwbotDevice(DreameMowerDevice):
     """Device handler for Dreame pool robots (dreame.swbot.* series).
 
     The Z1 only exposes three MiOT properties via REST/MQTT:
-      2:1  status  — 4 = cleaning, any other value = not cleaning
+      2:1  status  — 4 = cleaning, any other value = not cleaning. The robot
+           does not report it: the app sets it in the cloud when it starts
+           (4) or stops (0) a task, so it misses tasks ending on their own.
       3:1  battery
-      1:1  heartbeat byte array (byte 9 bit 7 = charging flag, bits 0-6 = battery %)
+      1:1  heartbeat byte array, reported by the robot itself:
+           byte 9      bit 7 = charging flag, bits 0-6 = battery % (values above
+                       100 are no level; 3:1 holds it then)
+           bytes 11-12 remaining minutes of the task (little-endian)
+           byte 13     bits 0-3 = task id (0 = no task), bits 4-7 = clean mode
+
+    The heartbeat decides whether the robot cleans; 2:1 only stands in until
+    the first heartbeat arrives.
     """
 
-    # Status code reported by device when actively cleaning
+    # Status code set in the cloud while a task runs
     _SWBOT_STATUS_CLEANING = 4
+
+    # Name under which a change of the remaining task minutes is announced.
+    REMAINING_MINUTES_PROPERTY_NAME = "swbot_remaining_minutes"
 
     # Notification events reported by the pool robot (siid 20).
     # eiid 1 = cleaning task finished, eiid 2 = low battery.
@@ -5934,15 +5946,26 @@ class DreameSwbotDevice(DreameMowerDevice):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._swbot_charging: bool | None = None
+        self._swbot_task_id: int | None = None
+        self._swbot_remaining_minutes: int | None = None
 
     @property
     def status(self) -> str:
         """Return pool robot status: cleaning / charging / idle."""
-        if self._status_code == self._SWBOT_STATUS_CLEANING:
+        if self._swbot_task_id is not None:
+            cleaning = self._swbot_task_id != 0
+        else:
+            cleaning = self._status_code == self._SWBOT_STATUS_CLEANING
+        if cleaning:
             return "cleaning"
         if self._swbot_charging:
             return "charging"
         return "idle"
+
+    @property
+    def remaining_minutes(self) -> int | None:
+        """Remaining minutes of the task as the heartbeat reports them; None until known."""
+        return self._swbot_remaining_minutes
 
     async def fetch_device_info(self) -> dict[str, Any] | None:
         """Fetch initial device state including charging flag from 1:1."""
@@ -5966,26 +5989,44 @@ class DreameSwbotDevice(DreameMowerDevice):
         return result
 
     def _decode_swbot_1_1(self, value: list[int]) -> None:
-        """Decode the 1:1 heartbeat byte array and update charging state.
-
-        byte 9 bit 7 (0x80) = charging flag; bits 0-6 = battery percentage.
-        """
+        """Decode the 1:1 heartbeat byte array: charging, battery and the task."""
         if not isinstance(value, (list, tuple)) or len(value) <= 9:
             return
+        old_status = self.status
         byte9 = int(value[9])
-        charging = bool(byte9 & 0x80)
+        self._swbot_charging = bool(byte9 & 0x80)
+        # Above 100 is no battery level (a robot reporting 101 there reports
+        # a lower level on 3:1 at the same time), so 3:1 keeps it then.
         battery = byte9 & 0x7F
-        old_charging = self._swbot_charging
-        self._swbot_charging = charging
-        # Also update battery from heartbeat data if it looks valid (0-100)
-        if 0 <= battery <= 100:
+        if battery <= 100:
             old_battery = self._battery_percent
             self._battery_percent = battery
             if old_battery != battery:
                 self._notify_property_change(BATTERY_PROPERTY.name, battery)
-        if old_charging != charging:
-            # Charging state change affects the derived status string
+
+        if len(value) > 13:
+            remaining = int(value[11]) | int(value[12]) << 8
+            if remaining != self._swbot_remaining_minutes:
+                self._swbot_remaining_minutes = remaining
+                self._notify_property_change(self.REMAINING_MINUTES_PROPERTY_NAME, remaining)
+            old_task_id = self._swbot_task_id
+            self._swbot_task_id = int(value[13]) & 0x0F
+            # A new id after a known one is a new task, also when the end of
+            # the previous one fell into a time the robot was offline.
+            if old_task_id is not None and self._swbot_task_id not in (0, old_task_id):
+                self._notify_clean_start()
+
+        if self.status != old_status:
             self._notify_property_change(STATUS_PROPERTY.name, self._status_code)
+
+    def _notify_clean_start(self) -> None:
+        """Announce a started task; the pool robot sends no event for it."""
+        self._notify_property_change(DEVICE_CODE_INFO_PROPERTY_NAME, {
+            "code": "CLEAN_START",
+            "name": "Cleaning Started",
+            "description": "The robot has started a cleaning task",
+            "timestamp": datetime.now().isoformat(),
+        })
 
     def _handle_mqtt_property_update(self, message: dict[str, Any]) -> bool:
         """Handle MQTT property updates for the pool robot."""
@@ -6007,16 +6048,12 @@ class DreameSwbotDevice(DreameMowerDevice):
                 self._status_code = status_code
                 if old_status_code != status_code:
                     self._notify_property_change(STATUS_PROPERTY.name, status_code)
-                    # The pool robot has no "cleaning started" event, so derive
-                    # one from the status transition into the cleaning state.
-                    if (status_code == self._SWBOT_STATUS_CLEANING
+                    # Until a heartbeat tells the task apart, a start is taken
+                    # from the status moving into the cleaning state.
+                    if (self._swbot_task_id is None
+                            and status_code == self._SWBOT_STATUS_CLEANING
                             and old_status_code != self._SWBOT_STATUS_CLEANING):
-                        self._notify_property_change(DEVICE_CODE_INFO_PROPERTY_NAME, {
-                            "code": "CLEAN_START",
-                            "name": "Cleaning Started",
-                            "description": "The robot has started a cleaning task",
-                            "timestamp": datetime.now().isoformat(),
-                        })
+                        self._notify_clean_start()
                 return True
 
             if PROPERTY_1_1.matches(siid, piid):

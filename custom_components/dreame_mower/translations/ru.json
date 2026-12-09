@@ -129,6 +129,9 @@
       "consumable_robot_health": {
         "name": "Состояние обслуживания"
       },
+      "remaining_cleaning_time": {
+        "name": "Оставшееся время уборки"
+      },
       "rain_protection_end": {
         "name": "Возобновление кошения после защиты от дождя"
       },
