@@ -1128,9 +1128,10 @@ class TestMqttSilence:
         client_class.assert_not_called()
 
     def test_the_silence_counts_from_the_connection(self, device):
-        DreameMowerCloudDevice._on_mqtt_client_connect(Mock(), device, {}, 0)
+        with patch("custom_components.dreame_mower.dreame.cloud.cloud_device.time.monotonic", return_value=5000.0):
+            DreameMowerCloudDevice._on_mqtt_client_connect(Mock(), device, {}, 0)
         connected_at = device._mqtt_last_push
-        assert connected_at > 1000.0
+        assert connected_at == 5000.0
         with patch(_CLIENT) as client_class:
             device._check_mqtt_silence(connected_at + 60)
         client_class.assert_not_called()
