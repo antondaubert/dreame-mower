@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Зарядка приостановлена: температура аккумулятора слишком высокая",
           "charging_paused_low_temperature": "Зарядка приостановлена: температура аккумулятора слишком низкая",
           "repositioning": "Перепозиционирование",
-          "maintenance_paused": "Приостановлено в точке обслуживания"
+          "maintenance_paused": "Приостановлено в точке обслуживания",
+          "cleaning": "Чистит",
+          "idle": "Бездействует"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Окончание последней уборки"
+      },
+      "last_cleaning_area": {
+        "name": "Площадь последней уборки"
+      },
+      "total_cleaned_area": {
+        "name": "Общая убранная площадь"
+      },
+      "total_cleaning_time": {
+        "name": "Общее время уборки"
+      },
+      "total_cleaning_runs": {
+        "name": "Всего уборок"
+      },
+      "pool_fault": {
+        "name": "Неисправность",
+        "state": {
+          "none": "Нет неисправности",
+          "left_wheel": "Левое колесо",
+          "right_wheel": "Правое колесо",
+          "left_pump": "Левый насос",
+          "right_pump": "Правый насос",
+          "sensor": "Датчик",
+          "battery_pack": "Аккумуляторный блок",
+          "discharge_low_temperature": "Аккумулятор слишком холодный для разрядки",
+          "discharge_high_temperature": "Аккумулятор слишком горячий для разрядки",
+          "charge_low_temperature": "Аккумулятор слишком холодный для зарядки",
+          "charge_high_temperature": "Аккумулятор слишком горячий для зарядки",
+          "charging_port_high_temperature": "Порт зарядки перегрет",
+          "front_camera": "Передняя камера",
+          "charging": "Ошибка зарядки",
+          "imu": "Датчик движения (IMU)",
+          "right_camera": "Правая камера",
+          "power_adapter": "Блок питания"
+        }
       },
       "rain_protection_end": {
         "name": "Возобновление кошения после защиты от дождя"

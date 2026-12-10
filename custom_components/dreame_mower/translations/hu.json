@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Töltés szüneteltetve: az akkumulátor hőmérséklete túl magas",
           "charging_paused_low_temperature": "Töltés szüneteltetve: az akkumulátor hőmérséklete túl alacsony",
           "repositioning": "Újrapozicionálás",
-          "maintenance_paused": "Szüneteltetve a karbantartási ponton"
+          "maintenance_paused": "Szüneteltetve a karbantartási ponton",
+          "cleaning": "Tisztítás",
+          "idle": "Tétlen"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Utolsó tisztítás vége"
+      },
+      "last_cleaning_area": {
+        "name": "Utolsó tisztítás területe"
+      },
+      "total_cleaned_area": {
+        "name": "Összes megtisztított terület"
+      },
+      "total_cleaning_time": {
+        "name": "Összes tisztítási idő"
+      },
+      "total_cleaning_runs": {
+        "name": "Összes tisztítás"
+      },
+      "pool_fault": {
+        "name": "Hiba",
+        "state": {
+          "none": "Nincs hiba",
+          "left_wheel": "Bal kerék",
+          "right_wheel": "Jobb kerék",
+          "left_pump": "Bal szivattyú",
+          "right_pump": "Jobb szivattyú",
+          "sensor": "Érzékelő",
+          "battery_pack": "Akkumulátorcsomag",
+          "discharge_low_temperature": "Az akkumulátor túl hideg a kisütéshez",
+          "discharge_high_temperature": "Az akkumulátor túl meleg a kisütéshez",
+          "charge_low_temperature": "Az akkumulátor túl hideg a töltéshez",
+          "charge_high_temperature": "Az akkumulátor túl meleg a töltéshez",
+          "charging_port_high_temperature": "A töltőcsatlakozó túl meleg",
+          "front_camera": "Elülső kamera",
+          "charging": "Töltési hiba",
+          "imu": "Mozgásérzékelő (IMU)",
+          "right_camera": "Jobb oldali kamera",
+          "power_adapter": "Hálózati adapter"
+        }
       },
       "rain_protection_end": {
         "name": "Nyírás folytatása esővédelem után"

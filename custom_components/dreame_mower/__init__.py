@@ -31,6 +31,7 @@ from .const import (
     MAP_POLL_INTERVAL_SECONDS,
 )
 from .coordinator import DreameMowerCoordinator
+from .dreame.device import DreameSwbotDevice
 from .config_flow import DEVICE_TYPE_SWBOT
 from .dreame.utils import move_legacy_cloud_files
 from .frontend import async_setup_frontend
@@ -148,6 +149,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     else:
         coordinator.async_mark_probed()
+    if isinstance(coordinator.device, DreameSwbotDevice):
+        # The pool robot's last run and totals come from the cloud's records
+        # until the robot reports its next run.
+        entry.async_create_background_task(
+            hass, _async_read_pool_run_history(hass, coordinator.device), f"{DOMAIN} pool run history"
+        )
 
     # Store coordinator in hass data
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
@@ -305,6 +312,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, platforms)
 
     return True
+
+
+async def _async_read_pool_run_history(hass: HomeAssistant, device: DreameSwbotDevice) -> None:
+    """Take the pool robot's last run and totals from the cloud's records."""
+    try:
+        await hass.async_add_executor_job(device.read_last_run_from_history)
+    except Exception as ex:
+        _LOGGER.warning("Reading the pool robot's run history failed: %s", ex)
 
 
 async def _async_read_device_settings(hass: HomeAssistant, coordinator: DreameMowerCoordinator) -> None:

@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Зарядка призупинена: температура акумулятора занадто висока",
           "charging_paused_low_temperature": "Зарядка призупинена: температура акумулятора занадто низька",
           "repositioning": "Перепозиціонування",
-          "maintenance_paused": "Призупинено в точці обслуговування"
+          "maintenance_paused": "Призупинено в точці обслуговування",
+          "cleaning": "Прибирання",
+          "idle": "Неактивний"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Завершення останнього прибирання"
+      },
+      "last_cleaning_area": {
+        "name": "Площа останнього прибирання"
+      },
+      "total_cleaned_area": {
+        "name": "Загальна прибрана площа"
+      },
+      "total_cleaning_time": {
+        "name": "Загальний час прибирання"
+      },
+      "total_cleaning_runs": {
+        "name": "Усього прибирань"
+      },
+      "pool_fault": {
+        "name": "Несправність",
+        "state": {
+          "none": "Немає несправності",
+          "left_wheel": "Ліве колесо",
+          "right_wheel": "Праве колесо",
+          "left_pump": "Лівий насос",
+          "right_pump": "Правий насос",
+          "sensor": "Датчик",
+          "battery_pack": "Акумуляторний блок",
+          "discharge_low_temperature": "Акумулятор занадто холодний для розряджання",
+          "discharge_high_temperature": "Акумулятор занадто гарячий для розряджання",
+          "charge_low_temperature": "Акумулятор занадто холодний для заряджання",
+          "charge_high_temperature": "Акумулятор занадто гарячий для заряджання",
+          "charging_port_high_temperature": "Порт заряджання перегрітий",
+          "front_camera": "Передня камера",
+          "charging": "Помилка заряджання",
+          "imu": "Датчик руху (IMU)",
+          "right_camera": "Права камера",
+          "power_adapter": "Блок живлення"
+        }
       },
       "rain_protection_end": {
         "name": "Відновлення скошування після захисту від дощу"

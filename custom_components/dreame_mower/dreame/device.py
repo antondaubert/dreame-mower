@@ -61,7 +61,7 @@ from .property import (
     POSE_COVERAGE_COORDINATES_PROPERTY_NAME,
 )
 from .property.pose_coverage import decode_pose_point
-from .property.property_misc import PROPERTY_1_1_TASK_STATUS_NAME
+from .property.property_misc import PROPERTY_1_1_TASK_STATUS_NAME, signal_dbm
 from .const import (
     AI_OBSTACLE_KEY,
     CUTTING_HEIGHT_KEY,
@@ -5923,8 +5923,11 @@ class DreameSwbotDevice(DreameMowerDevice):
            (4) or stops (0) a task, so it misses tasks ending on their own.
       3:1  battery
       1:1  heartbeat byte array, reported by the robot itself:
+           bytes 1-3   fault flags, see _SWBOT_FAULTS
            byte 9      bit 7 = charging flag, bits 0-6 = battery % (values above
-                       100 are no level; 3:1 holds it then)
+                       100 are no level; 3:1 holds it then. Above 100 with the
+                       charging flag means fully charged)
+           byte 10     Wi-Fi signal in dBm (signed; as the mower's, see signal_dbm)
            bytes 11-12 remaining minutes of the task (little-endian; 0 on
                        robots that don't count down)
            byte 13     bits 0-3 = task id (0 = no task), bits 4-7 = clean mode
@@ -5948,16 +5951,50 @@ class DreameSwbotDevice(DreameMowerDevice):
     # Further records sent with each run summary (siid 100).
     _SWBOT_INFO_EVENT_SIID = 100
 
-    # The run summary (4:1): minutes cleaned, end time (unix seconds),
-    # filtered water (in 1/10000 litre) and battery used (percent).
+    # The run summary (4:1): minutes cleaned, area (in 1/100 m²), end time
+    # (unix seconds), filtered water (in 1/10000 litre) and battery used
+    # (percent). It also carries the robot's totals over all runs: area (in
+    # 1/100 m²), minutes and number of runs.
     _SWBOT_RUN_DURATION_PIID = 2
+    _SWBOT_RUN_AREA_PIID = 3
+    _SWBOT_RUN_AREA_SCALE = 100
     _SWBOT_RUN_END_PIID = 101
     _SWBOT_RUN_WATER_PIID = 102
     _SWBOT_RUN_WATER_SCALE = 10000
     _SWBOT_RUN_BATTERY_PIID = 103
+    _SWBOT_TOTAL_AREA_PIID = 62
+    _SWBOT_TOTAL_MINUTES_PIID = 63
+    _SWBOT_TOTAL_RUNS_PIID = 64
 
-    # Name under which a new run summary is announced.
+    # How far back the cloud's run records are searched for the last run.
+    _SWBOT_HISTORY_DAYS = 180
+
+    # Fault flags in heartbeat bytes 1-3: (byte, bit, fault).
+    _SWBOT_FAULTS = (
+        (1, 0x01, "left_wheel"),
+        (1, 0x02, "right_wheel"),
+        (1, 0x04, "left_pump"),
+        (1, 0x08, "right_pump"),
+        (1, 0x10, "sensor"),
+        (1, 0x20, "battery_pack"),
+        (1, 0x40, "discharge_low_temperature"),
+        (1, 0x80, "discharge_high_temperature"),
+        (2, 0x01, "charge_low_temperature"),
+        (2, 0x02, "charge_high_temperature"),
+        (2, 0x04, "charging_port_high_temperature"),
+        (2, 0x08, "front_camera"),
+        (2, 0x20, "charging"),
+        (2, 0x40, "imu"),
+        (2, 0x80, "right_camera"),
+        (3, 0x01, "power_adapter"),
+    )
+    FAULT_KEYS = tuple(fault for _, _, fault in _SWBOT_FAULTS)
+
+    # Names under which changes are announced.
     LAST_RUN_PROPERTY_NAME = "swbot_last_run"
+    TOTALS_PROPERTY_NAME = "swbot_totals"
+    FAULTS_PROPERTY_NAME = "swbot_faults"
+    WIFI_PROPERTY_NAME = "swbot_wifi_signal"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -5970,11 +6007,18 @@ class DreameSwbotDevice(DreameMowerDevice):
         self._swbot_1_1_seen = 0
         self._swbot_decode_lock = threading.Lock()
         self._swbot_reread_lock = threading.Lock()
+        # A pushed run summary and the one read from the cloud at setup arrive
+        # on different threads.
+        self._swbot_summary_lock = threading.Lock()
         self._swbot_last_run: dict[str, Any] | None = None
+        self._swbot_totals: dict[str, Any] | None = None
+        self._swbot_charged = False
+        self._swbot_faults: list[str] | None = None
+        self._swbot_wifi_dbm: int | None = None
 
     @property
     def status(self) -> str:
-        """Return pool robot status: cleaning / charging / idle."""
+        """Return pool robot status: cleaning / charging_complete / charging / idle."""
         if self._swbot_task_id is not None:
             cleaning = self._swbot_task_id != 0
         else:
@@ -5982,8 +6026,26 @@ class DreameSwbotDevice(DreameMowerDevice):
         if cleaning:
             return "cleaning"
         if self._swbot_charging:
-            return "charging"
+            return "charging_complete" if self._swbot_charged else "charging"
         return "idle"
+
+    @property
+    def faults(self) -> list[str] | None:
+        """The faults the heartbeat reports (keys of FAULT_KEYS); None until known."""
+        return self._swbot_faults
+
+    @property
+    def wifi_signal_dbm(self) -> int | None:
+        """The Wi-Fi signal in dBm as the heartbeat reports it; None without a reading."""
+        return self._swbot_wifi_dbm
+
+    @property
+    def totals(self) -> dict[str, Any] | None:
+        """The robot's totals over all runs, None until a run record is read.
+
+        Keys: area_sqm, minutes and runs; each may be None when not reported.
+        """
+        return self._swbot_totals
 
     @property
     def remaining_minutes(self) -> int | None:
@@ -6063,8 +6125,19 @@ class DreameSwbotDevice(DreameMowerDevice):
         byte9 = int(value[9])
         self._swbot_charging = bool(byte9 & 0x80)
         # Above 100 is no battery level (a robot reporting 101 there reports
-        # a lower level on 3:1 at the same time), so 3:1 keeps it then.
+        # a lower level on 3:1 at the same time), so 3:1 keeps it then. With
+        # the charging flag it means the battery is full.
         battery = byte9 & 0x7F
+        self._swbot_charged = self._swbot_charging and battery > 100
+        faults = [fault for index, bit, fault in self._SWBOT_FAULTS if int(value[index]) & bit]
+        if faults != self._swbot_faults:
+            self._swbot_faults = faults
+            self._notify_property_change(self.FAULTS_PROPERTY_NAME, faults)
+        if len(value) > 10:
+            wifi = signal_dbm(int(value[10]))
+            if wifi != self._swbot_wifi_dbm:
+                self._swbot_wifi_dbm = wifi
+                self._notify_property_change(self.WIFI_PROPERTY_NAME, wifi)
         if battery <= 100:
             old_battery = self._battery_percent
             self._battery_percent = battery
@@ -6103,13 +6176,49 @@ class DreameSwbotDevice(DreameMowerDevice):
     def last_run(self) -> dict[str, Any] | None:
         """The summary of the last cleaning run, None until one has ended.
 
-        Keys: duration_minutes, filtered_water_liters, battery_used_percent
-        and ended_at (aware datetime); each may be None when not reported.
+        Keys: duration_minutes, area_sqm, filtered_water_liters,
+        battery_used_percent and ended_at (aware datetime); each may be None
+        when not reported.
         """
         return self._swbot_last_run
 
-    def _handle_swbot_run_summary(self, arguments: Any) -> None:
-        """Take the run statistics from the summary event (4:1)."""
+    def read_last_run_from_history(self) -> None:
+        """Take the last run and the totals from the cloud's run records. Blocking.
+
+        The robot reports a run only once, when it ends; the cloud keeps the
+        records, so the figures are there before the next run.
+        """
+        since = int(time.time()) - self._SWBOT_HISTORY_DAYS * 86400
+        records = self._cloud_device.get_event_history(
+            MISSION_COMPLETION_EVENT.siid, MISSION_COMPLETION_EVENT.eiid, since, 1
+        )
+        if not records:
+            _LOGGER.debug("No pool robot run on record since %s", since)
+            return
+        history = records[0].get("history") if isinstance(records[0], dict) else None
+        try:
+            arguments = json.loads(history) if isinstance(history, str) else history
+        except ValueError:
+            arguments = None
+        if not isinstance(arguments, list):
+            _LOGGER.debug("Unreadable pool robot run record: %.200s", records[0])
+            return
+        self._handle_swbot_run_summary(arguments, from_history=True)
+
+    def _handle_swbot_run_summary(self, arguments: Any, from_history: bool = False) -> None:
+        """Take the run statistics from a run summary (4:1).
+
+        A summary older than the last run already known is passed over. A run
+        read from the cloud's records only fills in a last run not yet known:
+        the robot's own report of a run is at least as new.
+        """
+        with self._swbot_summary_lock:
+            if from_history and self._swbot_last_run is not None:
+                _LOGGER.debug("Pool robot run on record passed over: a newer one is known")
+                return
+            self._take_swbot_run_summary(arguments)
+
+    def _take_swbot_run_summary(self, arguments: Any) -> None:
         values: dict[int, Any] = {}
         if isinstance(arguments, list):
             for argument in arguments:
@@ -6125,22 +6234,41 @@ class DreameSwbotDevice(DreameMowerDevice):
                 return None
             return value
 
-        duration = number(self._SWBOT_RUN_DURATION_PIID)
-        water = number(self._SWBOT_RUN_WATER_PIID)
-        battery = number(self._SWBOT_RUN_BATTERY_PIID)
+        def scaled(piid: int, scale: int) -> int | None:
+            value = number(piid)
+            return round(value / scale) if value is not None else None
+
+        def whole(piid: int) -> int | None:
+            value = number(piid)
+            return int(value) if value is not None else None
+
         ended = number(self._SWBOT_RUN_END_PIID)
         ended_at: datetime | None = None
         if ended is not None and 0 < ended < 2**32:
             ended_at = datetime.fromtimestamp(ended, tz=timezone.utc)
+        known = self._swbot_last_run.get("ended_at") if self._swbot_last_run else None
+        if known is not None and ended_at is not None and ended_at < known:
+            _LOGGER.debug("Pool robot run of %s is older than the one known (%s)", ended_at, known)
+            return
         summary = {
-            "duration_minutes": int(duration) if duration is not None else None,
-            "filtered_water_liters": round(water / self._SWBOT_RUN_WATER_SCALE) if water is not None else None,
-            "battery_used_percent": int(battery) if battery is not None else None,
+            "duration_minutes": whole(self._SWBOT_RUN_DURATION_PIID),
+            "area_sqm": scaled(self._SWBOT_RUN_AREA_PIID, self._SWBOT_RUN_AREA_SCALE),
+            "filtered_water_liters": scaled(self._SWBOT_RUN_WATER_PIID, self._SWBOT_RUN_WATER_SCALE),
+            "battery_used_percent": whole(self._SWBOT_RUN_BATTERY_PIID),
             "ended_at": ended_at,
         }
         _LOGGER.debug("Pool robot run summary: %s", summary)
         self._swbot_last_run = summary
         self._notify_property_change(self.LAST_RUN_PROPERTY_NAME, summary)
+
+        totals = {
+            "area_sqm": scaled(self._SWBOT_TOTAL_AREA_PIID, self._SWBOT_RUN_AREA_SCALE),
+            "minutes": whole(self._SWBOT_TOTAL_MINUTES_PIID),
+            "runs": whole(self._SWBOT_TOTAL_RUNS_PIID),
+        }
+        if any(value is not None for value in totals.values()):
+            self._swbot_totals = totals
+            self._notify_property_change(self.TOTALS_PROPERTY_NAME, totals)
 
     def _handle_mqtt_property_update(self, message: dict[str, Any]) -> bool:
         """Handle MQTT property updates for the pool robot."""

@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Opladen gepauzeerd: batterijtemperatuur te hoog",
           "charging_paused_low_temperature": "Opladen gepauzeerd: batterijtemperatuur te laag",
           "repositioning": "Herpositioneren",
-          "maintenance_paused": "Gepauzeerd bij onderhoudspunt"
+          "maintenance_paused": "Gepauzeerd bij onderhoudspunt",
+          "cleaning": "Schoonmaken",
+          "idle": "Inactief"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Einde laatste schoonmaakbeurt"
+      },
+      "last_cleaning_area": {
+        "name": "Oppervlak laatste schoonmaakbeurt"
+      },
+      "total_cleaned_area": {
+        "name": "Totaal schoongemaakt oppervlak"
+      },
+      "total_cleaning_time": {
+        "name": "Totale schoonmaaktijd"
+      },
+      "total_cleaning_runs": {
+        "name": "Totaal aantal schoonmaakbeurten"
+      },
+      "pool_fault": {
+        "name": "Storing",
+        "state": {
+          "none": "Geen storing",
+          "left_wheel": "Linkerwiel",
+          "right_wheel": "Rechterwiel",
+          "left_pump": "Linkerpomp",
+          "right_pump": "Rechterpomp",
+          "sensor": "Sensor",
+          "battery_pack": "Accupakket",
+          "discharge_low_temperature": "Accu te koud om te ontladen",
+          "discharge_high_temperature": "Accu te heet om te ontladen",
+          "charge_low_temperature": "Accu te koud om op te laden",
+          "charge_high_temperature": "Accu te heet om op te laden",
+          "charging_port_high_temperature": "Laadpoort te heet",
+          "front_camera": "Voorcamera",
+          "charging": "Laadfout",
+          "imu": "Bewegingssensor (IMU)",
+          "right_camera": "Rechtercamera",
+          "power_adapter": "Voedingsadapter"
+        }
       },
       "rain_protection_end": {
         "name": "Maaien hervat na regenbescherming"

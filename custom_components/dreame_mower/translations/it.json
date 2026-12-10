@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Ricarica in pausa: temperatura della batteria troppo alta",
           "charging_paused_low_temperature": "Ricarica in pausa: temperatura della batteria troppo bassa",
           "repositioning": "Riposizionamento",
-          "maintenance_paused": "In pausa al punto di manutenzione"
+          "maintenance_paused": "In pausa al punto di manutenzione",
+          "cleaning": "Pulizia",
+          "idle": "Inattivo"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Fine dell'ultima pulizia"
+      },
+      "last_cleaning_area": {
+        "name": "Area dell'ultima pulizia"
+      },
+      "total_cleaned_area": {
+        "name": "Area pulita totale"
+      },
+      "total_cleaning_time": {
+        "name": "Tempo di pulizia totale"
+      },
+      "total_cleaning_runs": {
+        "name": "Pulizie totali"
+      },
+      "pool_fault": {
+        "name": "Guasto",
+        "state": {
+          "none": "Nessun guasto",
+          "left_wheel": "Ruota sinistra",
+          "right_wheel": "Ruota destra",
+          "left_pump": "Pompa sinistra",
+          "right_pump": "Pompa destra",
+          "sensor": "Sensore",
+          "battery_pack": "Pacco batteria",
+          "discharge_low_temperature": "Batteria troppo fredda per scaricarsi",
+          "discharge_high_temperature": "Batteria troppo calda per scaricarsi",
+          "charge_low_temperature": "Batteria troppo fredda per caricarsi",
+          "charge_high_temperature": "Batteria troppo calda per caricarsi",
+          "charging_port_high_temperature": "Porta di ricarica troppo calda",
+          "front_camera": "Telecamera anteriore",
+          "charging": "Errore di ricarica",
+          "imu": "Sensore di movimento (IMU)",
+          "right_camera": "Telecamera destra",
+          "power_adapter": "Alimentatore"
+        }
       },
       "rain_protection_end": {
         "name": "Ripresa del taglio dopo la protezione pioggia"

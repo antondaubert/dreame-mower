@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Carregamento pausado: temperatura da bateria muito alta",
           "charging_paused_low_temperature": "Carregamento pausado: temperatura da bateria muito baixa",
           "repositioning": "Reposicionamento",
-          "maintenance_paused": "Pausado no ponto de manutenção"
+          "maintenance_paused": "Pausado no ponto de manutenção",
+          "cleaning": "Limpando",
+          "idle": "Inativo"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Fim da última limpeza"
+      },
+      "last_cleaning_area": {
+        "name": "Área da última limpeza"
+      },
+      "total_cleaned_area": {
+        "name": "Área limpa total"
+      },
+      "total_cleaning_time": {
+        "name": "Tempo de limpeza total"
+      },
+      "total_cleaning_runs": {
+        "name": "Total de limpezas"
+      },
+      "pool_fault": {
+        "name": "Avaria",
+        "state": {
+          "none": "Sem avaria",
+          "left_wheel": "Roda esquerda",
+          "right_wheel": "Roda direita",
+          "left_pump": "Bomba esquerda",
+          "right_pump": "Bomba direita",
+          "sensor": "Sensor",
+          "battery_pack": "Conjunto de baterias",
+          "discharge_low_temperature": "Bateria demasiado fria para descarregar",
+          "discharge_high_temperature": "Bateria demasiado quente para descarregar",
+          "charge_low_temperature": "Bateria demasiado fria para carregar",
+          "charge_high_temperature": "Bateria demasiado quente para carregar",
+          "charging_port_high_temperature": "Porta de carregamento demasiado quente",
+          "front_camera": "Câmara frontal",
+          "charging": "Erro de carregamento",
+          "imu": "Sensor de movimento (IMU)",
+          "right_camera": "Câmara direita",
+          "power_adapter": "Transformador"
+        }
       },
       "rain_protection_end": {
         "name": "Retoma do corte após a proteção contra chuva"

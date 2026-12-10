@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Charging paused: battery temperature too high",
           "charging_paused_low_temperature": "Charging paused: battery temperature too low",
           "repositioning": "Repositioning",
-          "maintenance_paused": "Paused at maintenance point"
+          "maintenance_paused": "Paused at maintenance point",
+          "cleaning": "Cleaning",
+          "idle": "Idle"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Last Cleaning End"
+      },
+      "last_cleaning_area": {
+        "name": "Last Cleaning Area"
+      },
+      "total_cleaned_area": {
+        "name": "Total Cleaned Area"
+      },
+      "total_cleaning_time": {
+        "name": "Total Cleaning Time"
+      },
+      "total_cleaning_runs": {
+        "name": "Total Cleaning Runs"
+      },
+      "pool_fault": {
+        "name": "Fault",
+        "state": {
+          "none": "No fault",
+          "left_wheel": "Left wheel",
+          "right_wheel": "Right wheel",
+          "left_pump": "Left pump",
+          "right_pump": "Right pump",
+          "sensor": "Sensor",
+          "battery_pack": "Battery pack",
+          "discharge_low_temperature": "Battery too cold to discharge",
+          "discharge_high_temperature": "Battery too hot to discharge",
+          "charge_low_temperature": "Battery too cold to charge",
+          "charge_high_temperature": "Battery too hot to charge",
+          "charging_port_high_temperature": "Charging port too hot",
+          "front_camera": "Front camera",
+          "charging": "Charging error",
+          "imu": "Motion sensor (IMU)",
+          "right_camera": "Right camera",
+          "power_adapter": "Power adapter"
+        }
       },
       "rain_protection_end": {
         "name": "Mowing Resumes After Rain Protection"

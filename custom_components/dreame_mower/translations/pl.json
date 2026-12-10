@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Ładowanie wstrzymane: temperatura baterii zbyt wysoka",
           "charging_paused_low_temperature": "Ładowanie wstrzymane: temperatura baterii zbyt niska",
           "repositioning": "Ponowne pozycjonowanie",
-          "maintenance_paused": "Wstrzymano w punkcie konserwacji"
+          "maintenance_paused": "Wstrzymano w punkcie konserwacji",
+          "cleaning": "Czyszczenie",
+          "idle": "Bezczynny"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Koniec ostatniego czyszczenia"
+      },
+      "last_cleaning_area": {
+        "name": "Powierzchnia ostatniego czyszczenia"
+      },
+      "total_cleaned_area": {
+        "name": "Łączna wyczyszczona powierzchnia"
+      },
+      "total_cleaning_time": {
+        "name": "Łączny czas czyszczenia"
+      },
+      "total_cleaning_runs": {
+        "name": "Łączna liczba czyszczeń"
+      },
+      "pool_fault": {
+        "name": "Usterka",
+        "state": {
+          "none": "Brak usterki",
+          "left_wheel": "Lewe koło",
+          "right_wheel": "Prawe koło",
+          "left_pump": "Lewa pompa",
+          "right_pump": "Prawa pompa",
+          "sensor": "Czujnik",
+          "battery_pack": "Pakiet akumulatorów",
+          "discharge_low_temperature": "Akumulator za zimny do rozładowania",
+          "discharge_high_temperature": "Akumulator za gorący do rozładowania",
+          "charge_low_temperature": "Akumulator za zimny do ładowania",
+          "charge_high_temperature": "Akumulator za gorący do ładowania",
+          "charging_port_high_temperature": "Port ładowania za gorący",
+          "front_camera": "Przednia kamera",
+          "charging": "Błąd ładowania",
+          "imu": "Czujnik ruchu (IMU)",
+          "right_camera": "Prawa kamera",
+          "power_adapter": "Zasilacz"
+        }
       },
       "rain_protection_end": {
         "name": "Wznowienie koszenia po ochronie przed deszczem"

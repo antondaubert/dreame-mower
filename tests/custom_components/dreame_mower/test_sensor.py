@@ -412,3 +412,89 @@ async def test_pool_robot_last_run_sensors_keep_the_value_from_before_a_restart(
     }
     assert sensors["duration"].native_value == 15
     assert sensors["battery"].native_value == 8
+
+
+async def test_pool_robot_last_run_area(mock_coordinator):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+    from custom_components.dreame_mower.sensor import DreameSwbotLastRunSensor
+    from homeassistant.components.sensor import SensorDeviceClass
+
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.last_run = {"area_sqm": 29}
+    sensor = DreameSwbotLastRunSensor(
+        mock_coordinator, "last_cleaning_area", "area_sqm", "mdi:texture-box", SensorDeviceClass.AREA, "m²",
+    )
+
+    assert sensor.native_value == 29
+    assert sensor.suggested_display_precision == 0
+
+
+def _total_sensors(coordinator):
+    from custom_components.dreame_mower.sensor import DreameSwbotTotalSensor
+
+    return {
+        field: DreameSwbotTotalSensor(coordinator, key, field, "mdi:counter", None, None)
+        for key, field in (
+            ("total_cleaned_area", "area_sqm"), ("total_cleaning_time", "minutes"), ("total_cleaning_runs", "runs"),
+        )
+    }
+
+
+async def test_pool_robot_total_sensors(mock_coordinator):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+    from homeassistant.components.sensor import SensorStateClass
+
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.totals = {"area_sqm": 3526, "minutes": 12005, "runs": None}
+    sensors = _total_sensors(mock_coordinator)
+
+    assert sensors["area_sqm"].unique_id == "aa:bb:cc:dd:ee:ff_total_cleaned_area"
+    assert sensors["area_sqm"].native_value == 3526
+    assert sensors["minutes"].native_value == 12005
+    assert sensors["runs"].native_value is None
+    assert sensors["runs"].state_class == SensorStateClass.TOTAL_INCREASING
+    assert sensors["area_sqm"].suggested_display_precision == 0
+
+
+async def test_pool_robot_total_sensors_unknown_before_a_run_record(mock_coordinator):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.totals = None
+
+    assert all(sensor.native_value is None for sensor in _total_sensors(mock_coordinator).values())
+
+
+@pytest.mark.parametrize(
+    "faults,state,attribute",
+    [
+        (None, None, []),
+        ([], "none", []),
+        (["left_pump"], "left_pump", ["left_pump"]),
+        (["left_pump", "imu"], "left_pump", ["left_pump", "imu"]),
+    ],
+)
+async def test_pool_robot_fault_sensor(mock_coordinator, faults, state, attribute):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+    from custom_components.dreame_mower.sensor import DreameSwbotFaultSensor
+
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.faults = faults
+    sensor = DreameSwbotFaultSensor(mock_coordinator)
+
+    assert sensor.native_value == state
+    assert sensor.extra_state_attributes == {"faults": attribute}
+    assert sensor.options == ["none", *DreameSwbotDevice.FAULT_KEYS]
+
+
+def test_pool_robot_fault_states_are_translated():
+    """Every state the fault sensor can take has a name in every language."""
+    import json
+    from pathlib import Path
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+
+    translations = Path(__file__).parents[3] / "custom_components" / "dreame_mower" / "translations"
+    for path in sorted(translations.glob("*.json")):
+        sensors = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+        assert set(sensors["pool_fault"]["state"]) == {"none", *DreameSwbotDevice.FAULT_KEYS}, path.name
+        assert {"cleaning", "idle", "charging_complete"} <= set(sensors["status"]["state"]), path.name

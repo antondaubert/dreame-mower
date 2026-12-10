@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Laden pausiert: Batterietemperatur zu hoch",
           "charging_paused_low_temperature": "Laden pausiert: Batterietemperatur zu niedrig",
           "repositioning": "Neupositionierung",
-          "maintenance_paused": "Pausiert am Wartungspunkt"
+          "maintenance_paused": "Pausiert am Wartungspunkt",
+          "cleaning": "Reinigt",
+          "idle": "Bereit"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Ende der letzten Reinigung"
+      },
+      "last_cleaning_area": {
+        "name": "Fläche der letzten Reinigung"
+      },
+      "total_cleaned_area": {
+        "name": "Gereinigte Fläche gesamt"
+      },
+      "total_cleaning_time": {
+        "name": "Reinigungszeit gesamt"
+      },
+      "total_cleaning_runs": {
+        "name": "Reinigungen gesamt"
+      },
+      "pool_fault": {
+        "name": "Störung",
+        "state": {
+          "none": "Keine Störung",
+          "left_wheel": "Linkes Rad",
+          "right_wheel": "Rechtes Rad",
+          "left_pump": "Linke Pumpe",
+          "right_pump": "Rechte Pumpe",
+          "sensor": "Sensor",
+          "battery_pack": "Akkupack",
+          "discharge_low_temperature": "Akku zu kalt zum Entladen",
+          "discharge_high_temperature": "Akku zu heiß zum Entladen",
+          "charge_low_temperature": "Akku zu kalt zum Laden",
+          "charge_high_temperature": "Akku zu heiß zum Laden",
+          "charging_port_high_temperature": "Ladeanschluss zu heiß",
+          "front_camera": "Frontkamera",
+          "charging": "Ladefehler",
+          "imu": "Bewegungssensor (IMU)",
+          "right_camera": "Rechte Kamera",
+          "power_adapter": "Netzteil"
+        }
       },
       "rain_protection_end": {
         "name": "Mähen wird nach Regenschutz fortgesetzt"

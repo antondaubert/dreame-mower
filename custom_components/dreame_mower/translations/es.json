@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Carga pausada: temperatura de batería demasiado alta",
           "charging_paused_low_temperature": "Carga pausada: temperatura de batería demasiado baja",
           "repositioning": "Reposicionamiento",
-          "maintenance_paused": "En pausa en el punto de mantenimiento"
+          "maintenance_paused": "En pausa en el punto de mantenimiento",
+          "cleaning": "Limpiando",
+          "idle": "Inactivo"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Fin de la última limpieza"
+      },
+      "last_cleaning_area": {
+        "name": "Área de la última limpieza"
+      },
+      "total_cleaned_area": {
+        "name": "Área limpiada total"
+      },
+      "total_cleaning_time": {
+        "name": "Tiempo de limpieza total"
+      },
+      "total_cleaning_runs": {
+        "name": "Limpiezas totales"
+      },
+      "pool_fault": {
+        "name": "Avería",
+        "state": {
+          "none": "Sin avería",
+          "left_wheel": "Rueda izquierda",
+          "right_wheel": "Rueda derecha",
+          "left_pump": "Bomba izquierda",
+          "right_pump": "Bomba derecha",
+          "sensor": "Sensor",
+          "battery_pack": "Paquete de baterías",
+          "discharge_low_temperature": "Batería demasiado fría para descargarse",
+          "discharge_high_temperature": "Batería demasiado caliente para descargarse",
+          "charge_low_temperature": "Batería demasiado fría para cargarse",
+          "charge_high_temperature": "Batería demasiado caliente para cargarse",
+          "charging_port_high_temperature": "Puerto de carga demasiado caliente",
+          "front_camera": "Cámara frontal",
+          "charging": "Error de carga",
+          "imu": "Sensor de movimiento (IMU)",
+          "right_camera": "Cámara derecha",
+          "power_adapter": "Adaptador de corriente"
+        }
       },
       "rain_protection_end": {
         "name": "Reanudación del corte tras la protección contra lluvia"
