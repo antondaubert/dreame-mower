@@ -4019,6 +4019,22 @@ async def test_set_schedule_enabled_refuses_a_schedule_without_tasks(device):
 
 
 @pytest.mark.asyncio
+async def test_the_schedule_poll_before_any_map_is_known_is_no_error(device, caplog):
+    """A mower that has not answered since setup has no map yet; the poll just finds nothing."""
+    assert device.current_map_id is None
+
+    assert await device.refresh_changed_schedules() is None
+    assert not [record for record in caplog.records if record.levelname == "ERROR"]
+
+
+@pytest.mark.asyncio
+async def test_other_schedule_requests_without_a_map_are_still_an_error(device, caplog):
+    """Only the poll is quiet: a read asked for, or a change, needs a map."""
+    assert await device.refresh_schedules() is None
+    assert "No map is selected" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_refresh_changed_schedules_only_reads_the_plans_back_once_they_changed(device):
     """A poll asks for the version and leaves the plans alone while it stands."""
     _, served = await _connected_schedule_device(device)

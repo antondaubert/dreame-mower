@@ -3783,7 +3783,7 @@ class DreameMowerDevice:
         cheap enough to ask for regularly, and the plans themselves are only read
         back once that version moved.
         """
-        map_index = self._preference_map_index(map_id)
+        map_index = self._preference_map_index(map_id, quiet=True)
         if map_index is None:
             return None
 
@@ -4453,13 +4453,20 @@ class DreameMowerDevice:
 
         return True
 
-    def _preference_map_index(self, map_id: int | None) -> int | None:
-        """Resolve the map index a per-map request targets."""
+    def _preference_map_index(self, map_id: int | None, quiet: bool = False) -> int | None:
+        """Resolve the map index a per-map request targets.
+
+        `quiet` is for the regular polls, which find no map known as long as
+        the mower has not answered since setup; that is no error there.
+        """
         if map_id is None:
             map_id = self.current_map_id
 
         if map_id is None:
-            _LOGGER.error("No map is selected, so a per-map record cannot be addressed")
+            if quiet:
+                _LOGGER.debug("No map known yet, so a per-map record cannot be read")
+            else:
+                _LOGGER.error("No map is selected, so a per-map record cannot be addressed")
             return None
 
         if not self._validate_map_id(map_id):
