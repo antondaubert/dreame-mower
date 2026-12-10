@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Hátralévő tisztítási idő"
       },
+      "last_cleaning_duration": {
+        "name": "Utolsó tisztítás időtartama"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Utolsó tisztítás során szűrt víz"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Utolsó tisztítás akkumulátorhasználata"
+      },
+      "last_cleaning_end": {
+        "name": "Utolsó tisztítás vége"
+      },
       "rain_protection_end": {
         "name": "Nyírás folytatása esővédelem után"
       },

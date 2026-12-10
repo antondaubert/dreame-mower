@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Verbleibende Reinigungszeit"
       },
+      "last_cleaning_duration": {
+        "name": "Dauer der letzten Reinigung"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Gefiltertes Wasser der letzten Reinigung"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Akkuverbrauch der letzten Reinigung"
+      },
+      "last_cleaning_end": {
+        "name": "Ende der letzten Reinigung"
+      },
       "rain_protection_end": {
         "name": "Mähen wird nach Regenschutz fortgesetzt"
       },

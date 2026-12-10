@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_USERNAME
@@ -337,3 +337,78 @@ async def test_pool_robot_remaining_time_sensor_is_unknown_for_other_devices(moc
     sensor = DreameSwbotRemainingTimeSensor(mock_coordinator)
 
     assert sensor.native_value is None
+
+
+def _last_run_sensors(coordinator):
+    from custom_components.dreame_mower.sensor import DreameSwbotLastRunSensor
+    from homeassistant.components.sensor import SensorDeviceClass
+
+    return {
+        "duration": DreameSwbotLastRunSensor(
+            coordinator, "last_cleaning_duration", "duration_minutes", "mdi:timer-check-outline",
+            SensorDeviceClass.DURATION, "min",
+        ),
+        "water": DreameSwbotLastRunSensor(
+            coordinator, "last_cleaning_filtered_water", "filtered_water_liters", "mdi:water-sync",
+            SensorDeviceClass.WATER, "L",
+        ),
+        "end": DreameSwbotLastRunSensor(
+            coordinator, "last_cleaning_end", "ended_at", "mdi:calendar-check",
+            SensorDeviceClass.TIMESTAMP, None,
+        ),
+        "battery": DreameSwbotLastRunSensor(
+            coordinator, "last_cleaning_battery_used", "battery_used_percent", "mdi:battery-minus-outline",
+            None, "%",
+        ),
+    }
+
+
+async def test_pool_robot_last_run_sensors_report_the_summary(mock_coordinator):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+
+    ended = datetime(2026, 12, 9, 21, 30, 22, tzinfo=timezone.utc)
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.last_run = {
+        "duration_minutes": 72,
+        "filtered_water_liters": 32346,
+        "battery_used_percent": 39,
+        "ended_at": ended,
+    }
+    sensors = _last_run_sensors(mock_coordinator)
+
+    assert sensors["duration"].unique_id == "aa:bb:cc:dd:ee:ff_last_cleaning_duration"
+    assert sensors["duration"].native_value == 72
+    assert sensors["water"].native_value == 32346
+    assert sensors["water"].native_unit_of_measurement == "L"
+    assert sensors["end"].native_value == ended
+
+
+async def test_pool_robot_last_run_sensors_keep_the_value_from_before_a_restart(mock_coordinator):
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+    from homeassistant.components.sensor import SensorExtraStoredData
+
+    ended = datetime(2026, 12, 9, 21, 30, 22, tzinfo=timezone.utc)
+    mock_coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    mock_coordinator.device.last_run = None
+    sensors = _last_run_sensors(mock_coordinator)
+    stored = {"duration": 72, "end": ended, "battery": 39}
+    for name, value in stored.items():
+        sensor = sensors[name]
+        # Stored and read back the way Home Assistant keeps it.
+        data = SensorExtraStoredData.from_dict(SensorExtraStoredData(value, None).as_dict())
+        sensor.async_get_last_sensor_data = AsyncMock(return_value=data)
+        sensor.hass = MagicMock()
+        with patch("custom_components.dreame_mower.sensor.DreameMowerEntity.async_added_to_hass", AsyncMock()):
+            await sensor.async_added_to_hass()
+
+    assert sensors["duration"].native_value == 72
+    assert sensors["end"].native_value == ended
+    assert sensors["battery"].native_value == 39
+    assert sensors["water"].native_value is None
+
+    # A new run replaces what was restored.
+    mock_coordinator.device.last_run = {
+        "duration_minutes": 15, "filtered_water_liters": None, "battery_used_percent": 8, "ended_at": None,
+    }
+    assert sensors["duration"].native_value == 15
+    assert sensors["battery"].native_value == 8

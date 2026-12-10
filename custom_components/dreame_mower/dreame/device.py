@@ -15,12 +15,13 @@ from copy import deepcopy
 from enum import Enum, IntEnum
 import json
 import logging
+import math
 import os
 import re
 import threading
 import time
 from typing import Any, Callable
-from datetime import datetime
+from datetime import datetime, timezone
 
 import requests
 
@@ -5944,6 +5945,20 @@ class DreameSwbotDevice(DreameMowerDevice):
     _SWBOT_EVENT_CLEAN_FINISH = 1
     _SWBOT_EVENT_LOW_BATTERY = 2
 
+    # Further records sent with each run summary (siid 100).
+    _SWBOT_INFO_EVENT_SIID = 100
+
+    # The run summary (4:1): minutes cleaned, end time (unix seconds),
+    # filtered water (in 1/10000 litre) and battery used (percent).
+    _SWBOT_RUN_DURATION_PIID = 2
+    _SWBOT_RUN_END_PIID = 101
+    _SWBOT_RUN_WATER_PIID = 102
+    _SWBOT_RUN_WATER_SCALE = 10000
+    _SWBOT_RUN_BATTERY_PIID = 103
+
+    # Name under which a new run summary is announced.
+    LAST_RUN_PROPERTY_NAME = "swbot_last_run"
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._swbot_charging: bool | None = None
@@ -5955,6 +5970,7 @@ class DreameSwbotDevice(DreameMowerDevice):
         self._swbot_1_1_seen = 0
         self._swbot_decode_lock = threading.Lock()
         self._swbot_reread_lock = threading.Lock()
+        self._swbot_last_run: dict[str, Any] | None = None
 
     @property
     def status(self) -> str:
@@ -6083,6 +6099,49 @@ class DreameSwbotDevice(DreameMowerDevice):
             "timestamp": datetime.now().isoformat(),
         })
 
+    @property
+    def last_run(self) -> dict[str, Any] | None:
+        """The summary of the last cleaning run, None until one has ended.
+
+        Keys: duration_minutes, filtered_water_liters, battery_used_percent
+        and ended_at (aware datetime); each may be None when not reported.
+        """
+        return self._swbot_last_run
+
+    def _handle_swbot_run_summary(self, arguments: Any) -> None:
+        """Take the run statistics from the summary event (4:1)."""
+        values: dict[int, Any] = {}
+        if isinstance(arguments, list):
+            for argument in arguments:
+                if isinstance(argument, dict) and "piid" in argument:
+                    try:
+                        values[int(argument["piid"])] = argument.get("value")
+                    except (TypeError, ValueError):
+                        continue
+
+        def number(piid: int) -> float | None:
+            value = values.get(piid)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                return None
+            return value
+
+        duration = number(self._SWBOT_RUN_DURATION_PIID)
+        water = number(self._SWBOT_RUN_WATER_PIID)
+        battery = number(self._SWBOT_RUN_BATTERY_PIID)
+        ended = number(self._SWBOT_RUN_END_PIID)
+        ended_at: datetime | None = None
+        if ended is not None and 0 < ended < 2**32:
+            ended_at = datetime.fromtimestamp(ended, tz=timezone.utc)
+        summary = {
+            "duration_minutes": int(duration) if duration is not None else None,
+            "filtered_water_liters": round(water / self._SWBOT_RUN_WATER_SCALE) if water is not None else None,
+            "battery_used_percent": int(battery) if battery is not None else None,
+            "ended_at": ended_at,
+        }
+        _LOGGER.debug("Pool robot run summary: %s", summary)
+        self._swbot_last_run = summary
+        self._notify_property_change(self.LAST_RUN_PROPERTY_NAME, summary)
+
     def _handle_mqtt_property_update(self, message: dict[str, Any]) -> bool:
         """Handle MQTT property updates for the pool robot."""
         try:
@@ -6129,6 +6188,8 @@ class DreameSwbotDevice(DreameMowerDevice):
           eiid 2 — low battery
         These are mapped onto the shared device-code notification pipeline so
         they surface as Home Assistant notifications like other devices.
+        At the end of a run it also sends a summary (4:1), kept as last_run,
+        and further records on siid 100, which are not used.
         """
         # Event ids may arrive as ints or numeric strings; coerce defensively.
         siid: int | None
@@ -6138,6 +6199,18 @@ class DreameSwbotDevice(DreameMowerDevice):
             eiid = int(params["eiid"])
         except (KeyError, TypeError, ValueError):
             siid = eiid = None
+
+        if siid is not None and eiid is not None and MISSION_COMPLETION_EVENT.matches(siid, eiid):
+            # The summary of a cleaning run: none of the mowing task's
+            # progress or map handling applies.
+            self._handle_swbot_run_summary(params.get("arguments"))
+            return True
+
+        if siid == self._SWBOT_INFO_EVENT_SIID:
+            # Further run records the robot sends with each summary; the
+            # summary event carries what is used of them.
+            _LOGGER.debug("Pool robot event %s:%s: %s", siid, eiid, params.get("arguments"))
+            return True
 
         if siid == self._SWBOT_EVENT_SIID:
             if eiid == self._SWBOT_EVENT_CLEAN_FINISH:
@@ -6159,5 +6232,5 @@ class DreameSwbotDevice(DreameMowerDevice):
                 return True
 
         # Not a pool-robot notification event: fall back to the base handler
-        # (firmware validation, mission completion, etc.).
+        # (firmware validation, etc.).
         return super()._handle_mqtt_event(params)

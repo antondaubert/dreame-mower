@@ -14,6 +14,8 @@ When adding new message types, add them to the parametrized tests to ensure they
 are properly handled.
 """
 
+from datetime import datetime, timezone
+
 import pytest
 from unittest.mock import Mock, patch
 
@@ -647,6 +649,89 @@ class TestDreameSwbotDeviceMqtt:
         finally:
             pool_device._swbot_reread_lock.release()
         pool_device._cloud_device.get_properties.assert_not_called()
+
+    _RUN_SUMMARY = {
+        "id": 3,
+        "method": "event_occured",
+        "params": {
+            "siid": 4,
+            "eiid": 1,
+            "arguments": [
+                {"piid": 100, "value": 2},
+                {"piid": 9, "value": "ali_dreame/2026/01/01/account/-1_000000000.json"},
+                {"piid": 1, "value": 3},
+                {"piid": 2, "value": 72},
+                {"piid": 7, "value": 0},
+                {"piid": 8, "value": 1796847557},
+                {"piid": 101, "value": 1796851822},
+                {"piid": 102, "value": 323461632},
+                {"piid": 103, "value": 39},
+            ],
+        },
+    }
+
+    def test_pool_robot_run_summary_is_kept(self, pool_device):
+        """The summary at the end of a run gives duration, filtered water, battery used and end time."""
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+        assert pool_device.last_run is None
+
+        pool_device._handle_message(self._RUN_SUMMARY)
+
+        assert pool_device.last_run == {
+            "duration_minutes": 72,
+            "filtered_water_liters": 32346,
+            "battery_used_percent": 39,
+            "ended_at": datetime(2026, 12, 9, 21, 30, 22, tzinfo=timezone.utc),
+        }
+        assert ("swbot_last_run", pool_device.last_run) in notifications
+
+    def test_pool_robot_run_summary_takes_none_of_the_mowing_handling(self, pool_device, caplog):
+        """No mowing progress, no mission file download for a pool robot."""
+        caplog.set_level("DEBUG")
+        pool_device._mission_completion_handler.download_data_file = Mock()
+
+        pool_device._handle_message(self._RUN_SUMMARY)
+
+        pool_device._mission_completion_handler.download_data_file.assert_not_called()
+        assert not pool_device._mission_completed_event.is_set()
+        assert "Mission ended early" not in caplog.text
+
+    def test_pool_robot_run_summary_with_missing_figures(self, pool_device):
+        pool_device._handle_message({
+            "id": 3, "method": "event_occured",
+            "params": {"siid": 4, "eiid": 1, "arguments": [{"piid": 2, "value": 15}]},
+        })
+
+        assert pool_device.last_run == {
+            "duration_minutes": 15,
+            "filtered_water_liters": None,
+            "battery_used_percent": None,
+            "ended_at": None,
+        }
+
+    @pytest.mark.parametrize("ended", [10**20, -5, float("nan"), float("inf")])
+    def test_pool_robot_run_summary_with_a_bad_end_time_keeps_the_rest(self, pool_device, ended):
+        pool_device._handle_message({
+            "id": 3, "method": "event_occured",
+            "params": {"siid": 4, "eiid": 1, "arguments": [
+                {"piid": 2, "value": 72}, {"piid": 101, "value": ended}, {"piid": 102, "value": float("nan")},
+            ]},
+        })
+
+        assert pool_device.last_run["duration_minutes"] == 72
+        assert pool_device.last_run["ended_at"] is None
+        assert pool_device.last_run["filtered_water_liters"] is None
+
+    @pytest.mark.parametrize("eiid", [100, 101])
+    def test_pool_robot_run_records_on_siid_100_are_no_warning(self, pool_device, caplog, eiid):
+        pool_device._handle_message({
+            "id": 4, "method": "event_occured",
+            "params": {"siid": 100, "eiid": eiid, "arguments": [{"piid": 0, "value": 1796847557}]},
+        })
+
+        assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
+        assert "Unhandled" not in caplog.text
 
     def test_pool_robot_task_running_at_the_first_heartbeat_is_no_start(self, pool_device):
         """A task already running when the first heartbeat arrives did not just start."""

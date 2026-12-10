@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Resterende schoonmaaktijd"
       },
+      "last_cleaning_duration": {
+        "name": "Duur laatste schoonmaakbeurt"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Gefilterd water laatste schoonmaakbeurt"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Accuverbruik laatste schoonmaakbeurt"
+      },
+      "last_cleaning_end": {
+        "name": "Einde laatste schoonmaakbeurt"
+      },
       "rain_protection_end": {
         "name": "Maaien hervat na regenbescherming"
       },

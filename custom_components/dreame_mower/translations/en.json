@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Remaining Cleaning Time"
       },
+      "last_cleaning_duration": {
+        "name": "Last Cleaning Duration"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Last Cleaning Filtered Water"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Last Cleaning Battery Used"
+      },
+      "last_cleaning_end": {
+        "name": "Last Cleaning End"
+      },
       "rain_protection_end": {
         "name": "Mowing Resumes After Rain Protection"
       },
