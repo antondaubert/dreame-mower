@@ -44,6 +44,13 @@ def _make_coordinator(connected=True, status_code=0):
     coordinator.supports_cutting_height = True
     coordinator.async_set_mowing_preference_mode = AsyncMock(return_value=True)
     coordinator.async_set_mowing_settings = AsyncMock(return_value=True)
+    # No settings read yet.
+    coordinator.mowing_settings = {}
+    coordinator.time_window_setting = MagicMock(return_value=None)
+    coordinator.stop_point_setting = None
+    coordinator.light_setting = None
+    coordinator.human_presence_setting = None
+    coordinator.robot_voice_setting = None
     return coordinator
 
 
@@ -244,6 +251,151 @@ def test_extra_state_attributes_include_zones_contours_maps_and_the_active_map()
         "maps": [{"id": 1, "index": 0, "name": "Front", "area": 12.5}],
         "current_map_id": 1,
     }
+
+
+def _coordinator_with_settings():
+    from custom_components.dreame_mower.dreame.const import (
+        DEVICE_SETTINGS_DO_NOT_DISTURB_KEY,
+        DEVICE_SETTINGS_LOW_SPEED_AT_NIGHT_KEY,
+    )
+
+    coordinator = _make_coordinator()
+    coordinator.mowing_preference_mode = MowingPreferenceMode.PER_ZONE
+    coordinator.mowing_settings = {
+        0: {
+            "efficiency": "standard", "cutting_height": 5.0, "mowing_direction": 90,
+            "mowing_direction_mode": "crisscross", "edge_mowing_auto": True, "edge_mowing_safe": False,
+            "edge_obstacle_avoidance": True, "lidar_obstacle_recognition": True,
+            "obstacle_height": 15, "obstacle_distance": 20, "ai_obstacle_recognition": ["animals"],
+            "turning_method": "lawn_care",
+        },
+        3: {"cutting_height": 6.5, "edge_mowing_auto": False},
+    }
+    windows = {
+        DEVICE_SETTINGS_DO_NOT_DISTURB_KEY: {"enabled": True, "start": 1260, "end": 420},
+        DEVICE_SETTINGS_LOW_SPEED_AT_NIGHT_KEY: {"enabled": False, "start": 1200, "end": 5},
+    }
+    coordinator.time_window_setting = MagicMock(side_effect=windows.get)
+    coordinator.stop_point_setting = {"enabled": True, "days": 3}
+    coordinator.light_setting = {
+        "custom_period": True, "start": 1140, "end": 390,
+        "standby": False, "working": True, "charging": False, "error": True,
+    }
+    coordinator.human_presence_setting = {
+        "enabled": True, "sensitivity": "medium", "standby": False, "mowing": True,
+        "returning": True, "patrolling": False, "voice": True, "photo": False, "interval": 10,
+    }
+    coordinator.robot_voice_setting = {
+        "volume": 40,
+        "prompts": {"regular": True, "work_status": True, "special_status": False, "error_status": True},
+        "language": "German",
+    }
+    return coordinator
+
+
+def test_the_settings_are_attributes_keyed_like_their_actions():
+    attributes = _make_entity(_coordinator_with_settings()).extra_state_attributes
+
+    assert attributes["mowing_settings"]["mode"] == "per_zone"
+    assert attributes["mowing_settings"]["areas"]["3"] == {"cutting_height": 6.5, "automatic_edge_mowing": False}
+    area = attributes["mowing_settings"]["areas"]["0"]
+    assert area["automatic_edge_mowing"] is True
+    assert area["safe_edge_mowing"] is False
+    assert "edge_mowing_auto" not in area
+    assert attributes["do_not_disturb"] == {"enabled": True, "start": "21:00", "end": "07:00"}
+    assert attributes["low_speed_at_night"] == {"enabled": False, "start": "20:00", "end": "00:05"}
+    assert attributes["start_from_stop_point"] == {"enabled": True, "days": 3}
+    assert attributes["light"]["start"] == "19:00"
+    assert attributes["light"]["end"] == "06:30"
+    assert attributes["human_presence_alert"]["sensitivity"] == "medium"
+    assert attributes["robot_voice"] == {
+        "volume": 40, "regular": True, "work_status": True, "special_status": False, "error_status": True,
+        "language": "German",
+    }
+
+
+def test_settings_not_read_are_no_attributes():
+    attributes = _make_entity().extra_state_attributes
+
+    for name in ("mowing_settings", "do_not_disturb", "low_speed_at_night", "start_from_stop_point",
+                 "light", "human_presence_alert", "robot_voice"):
+        assert name not in attributes
+
+
+def test_a_voice_without_prompts_read_keeps_its_volume():
+    coordinator = _make_coordinator()
+    coordinator.robot_voice_setting = {"volume": 40, "prompts": None, "language": None}
+
+    assert _make_entity(coordinator).extra_state_attributes["robot_voice"] == {"volume": 40}
+
+
+def test_parts_of_a_setting_not_known_are_left_out():
+    """An alert without an interval, say, is no "interval": None, which its action would refuse."""
+    coordinator = _coordinator_with_settings()
+    coordinator.human_presence_setting = {**coordinator.human_presence_setting, "interval": None, "sensitivity": None}
+
+    alert = _make_entity(coordinator).extra_state_attributes["human_presence_alert"]
+
+    assert "interval" not in alert
+    assert "sensitivity" not in alert
+    assert alert["enabled"] is True
+
+
+def test_an_all_day_light_window_ends_at_24_00():
+    coordinator = _make_coordinator()
+    coordinator.light_setting = {
+        "custom_period": False, "start": 0, "end": 1440,
+        "standby": True, "working": True, "charging": True, "error": True,
+    }
+
+    light = _make_entity(coordinator).extra_state_attributes["light"]
+
+    assert (light["start"], light["end"]) == ("00:00", "24:00")
+
+
+def test_the_large_attributes_are_not_recorded():
+    unrecorded = DreameMowerLawnMower._unrecorded_attributes
+
+    assert {"zones", "contours", "mowing_settings", "do_not_disturb", "low_speed_at_night",
+            "start_from_stop_point", "light", "human_presence_alert", "robot_voice"} <= unrecorded
+    assert "current_map_id" not in unrecorded
+
+
+@pytest.mark.asyncio
+async def test_every_setting_attribute_is_taken_back_by_its_action(hass):
+    """What a template reads from an attribute can be handed to the action as it is."""
+    attributes = _make_entity(_coordinator_with_settings()).extra_state_attributes
+    target = {"entity_id": "lawn_mower.mower"}
+
+    for area in attributes["mowing_settings"]["areas"].values():
+        (await _schema(hass, "set_mowing_settings"))({**target, **area})
+    for name, action in (
+        ("do_not_disturb", "set_do_not_disturb"),
+        ("low_speed_at_night", "set_low_speed_at_night"),
+        ("start_from_stop_point", "set_start_from_stop_point"),
+        ("light", "set_light"),
+        ("human_presence_alert", "set_human_presence_alert"),
+    ):
+        (await _schema(hass, action))({**target, **attributes[name]})
+    voice = {key: value for key, value in attributes["robot_voice"].items() if key != "language"}
+    (await _schema(hass, "set_robot_voice"))({**target, **voice})
+    (await _schema(hass, "set_mowing_preference_mode"))({**target, "mode": attributes["mowing_settings"]["mode"]})
+
+
+@pytest.mark.asyncio
+async def test_every_setting_a_record_carries_is_an_action_field(hass):
+    """A full record, decoded as the device does, reads back into set_mowing_settings."""
+    from custom_components.dreame_mower.dreame.device import DreameMowerDevice
+
+    record = [1, 0, 0, 0, 50, 1, 90, 1, 0, 1, 1, 1, 1, 15, 20, 3, 1, 0, 0, 1]
+    coordinator = _make_coordinator()
+    coordinator.mowing_preference_mode = MowingPreferenceMode.MAP_WIDE
+    coordinator.mowing_settings = {0: DreameMowerDevice._record_mowing_settings(record)}
+
+    area = _make_entity(coordinator).extra_state_attributes["mowing_settings"]["areas"]["0"]
+
+    assert len(area) == 13
+    (await _schema(hass, "set_mowing_settings"))({"entity_id": "lawn_mower.mower", **area})
 
 
 @pytest.mark.asyncio
