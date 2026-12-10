@@ -9,8 +9,8 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTime
+from homeassistant.components.sensor import RestoreSensor, SensorEntity, SensorDeviceClass, SensorStateClass
+from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTime, UnitOfVolume
 
 from .const import DATA_COORDINATOR, DOMAIN
 from .coordinator import DreameMowerCoordinator
@@ -36,6 +36,22 @@ async def async_setup_entry(
             DreameMowerStatusSensor(coordinator),
             DreameMowerAccountSensor(coordinator),
             DreameSwbotRemainingTimeSensor(coordinator),
+            DreameSwbotLastRunSensor(
+                coordinator, "last_cleaning_duration", "duration_minutes", "mdi:timer-check-outline",
+                SensorDeviceClass.DURATION, UnitOfTime.MINUTES,
+            ),
+            DreameSwbotLastRunSensor(
+                coordinator, "last_cleaning_filtered_water", "filtered_water_liters", "mdi:water-sync",
+                SensorDeviceClass.WATER, UnitOfVolume.LITERS,
+            ),
+            DreameSwbotLastRunSensor(
+                coordinator, "last_cleaning_battery_used", "battery_used_percent", "mdi:battery-minus-outline",
+                None, PERCENTAGE,
+            ),
+            DreameSwbotLastRunSensor(
+                coordinator, "last_cleaning_end", "ended_at", "mdi:calendar-check",
+                SensorDeviceClass.TIMESTAMP, None,
+            ),
         ]
     else:
         # Full mower sensor set
@@ -119,6 +135,48 @@ class DreameSwbotRemainingTimeSensor(DreameMowerEntity, SensorEntity):
         """Return the remaining minutes of the running task."""
         device = self.coordinator.device
         return device.remaining_minutes if isinstance(device, DreameSwbotDevice) else None
+
+
+class DreameSwbotLastRunSensor(DreameMowerEntity, RestoreSensor):
+    """One figure of the pool robot's last cleaning run.
+
+    The robot reports them once, when the run ends, so the value is kept
+    across restarts.
+    """
+
+    def __init__(
+        self,
+        coordinator: DreameMowerCoordinator,
+        key: str,
+        field: str,
+        icon: str,
+        device_class: SensorDeviceClass | None,
+        unit: str | None,
+    ) -> None:
+        """Initialize the last run sensor."""
+        super().__init__(coordinator, key)
+        self._attr_translation_key = key
+        self._attr_icon = icon
+        self._attr_device_class = device_class
+        self._attr_native_unit_of_measurement = unit
+        self._field = field
+        self._restored: Any = None
+
+    async def async_added_to_hass(self) -> None:
+        """Take up the value from before the restart."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if last is not None:
+            self._restored = last.native_value
+
+    @property
+    def native_value(self) -> Any:
+        """Return the figure of the last run, or the one restored."""
+        device = self.coordinator.device
+        last_run = device.last_run if isinstance(device, DreameSwbotDevice) else None
+        if last_run is not None:
+            return last_run.get(self._field)
+        return self._restored
 
 
 class DreameMowerAccountSensor(DreameMowerEntity, SensorEntity):

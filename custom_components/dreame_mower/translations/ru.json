@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Оставшееся время уборки"
       },
+      "last_cleaning_duration": {
+        "name": "Длительность последней уборки"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Отфильтровано воды за последнюю уборку"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Расход батареи за последнюю уборку"
+      },
+      "last_cleaning_end": {
+        "name": "Окончание последней уборки"
+      },
       "rain_protection_end": {
         "name": "Возобновление кошения после защиты от дождя"
       },

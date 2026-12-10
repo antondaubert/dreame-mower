@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Pozostały czas czyszczenia"
       },
+      "last_cleaning_duration": {
+        "name": "Czas ostatniego czyszczenia"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Przefiltrowana woda przy ostatnim czyszczeniu"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Zużycie baterii przy ostatnim czyszczeniu"
+      },
+      "last_cleaning_end": {
+        "name": "Koniec ostatniego czyszczenia"
+      },
       "rain_protection_end": {
         "name": "Wznowienie koszenia po ochronie przed deszczem"
       },

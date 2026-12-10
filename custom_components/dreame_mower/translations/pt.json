@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Tempo de limpeza restante"
       },
+      "last_cleaning_duration": {
+        "name": "Duração da última limpeza"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Água filtrada na última limpeza"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Bateria usada na última limpeza"
+      },
+      "last_cleaning_end": {
+        "name": "Fim da última limpeza"
+      },
       "rain_protection_end": {
         "name": "Retoma do corte após a proteção contra chuva"
       },

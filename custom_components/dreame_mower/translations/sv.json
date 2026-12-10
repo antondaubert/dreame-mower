@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Återstående rengöringstid"
       },
+      "last_cleaning_duration": {
+        "name": "Senaste rengöringens längd"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Filtrerat vatten vid senaste rengöringen"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Batteriförbrukning vid senaste rengöringen"
+      },
+      "last_cleaning_end": {
+        "name": "Senaste rengöringens slut"
+      },
       "rain_protection_end": {
         "name": "Klippning återupptas efter regnskydd"
       },

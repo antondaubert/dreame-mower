@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Залишок часу прибирання"
       },
+      "last_cleaning_duration": {
+        "name": "Тривалість останнього прибирання"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Відфільтровано води за останнє прибирання"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Витрата батареї за останнє прибирання"
+      },
+      "last_cleaning_end": {
+        "name": "Завершення останнього прибирання"
+      },
       "rain_protection_end": {
         "name": "Відновлення скошування після захисту від дощу"
       },

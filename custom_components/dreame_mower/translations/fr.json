@@ -132,6 +132,18 @@
       "remaining_cleaning_time": {
         "name": "Temps de nettoyage restant"
       },
+      "last_cleaning_duration": {
+        "name": "Durée du dernier nettoyage"
+      },
+      "last_cleaning_filtered_water": {
+        "name": "Eau filtrée lors du dernier nettoyage"
+      },
+      "last_cleaning_battery_used": {
+        "name": "Batterie utilisée lors du dernier nettoyage"
+      },
+      "last_cleaning_end": {
+        "name": "Fin du dernier nettoyage"
+      },
       "rain_protection_end": {
         "name": "Reprise de la tonte après protection pluie"
       },
