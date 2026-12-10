@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.components.sensor import RestoreSensor, SensorEntity, SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTime, UnitOfVolume
+from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfArea, UnitOfTime, UnitOfVolume
 
 from .const import DATA_COORDINATOR, DOMAIN
 from .coordinator import DreameMowerCoordinator
@@ -52,6 +52,23 @@ async def async_setup_entry(
                 coordinator, "last_cleaning_end", "ended_at", "mdi:calendar-check",
                 SensorDeviceClass.TIMESTAMP, None,
             ),
+            DreameSwbotLastRunSensor(
+                coordinator, "last_cleaning_area", "area_sqm", "mdi:texture-box",
+                SensorDeviceClass.AREA, UnitOfArea.SQUARE_METERS,
+            ),
+            DreameSwbotTotalSensor(
+                coordinator, "total_cleaned_area", "area_sqm", "mdi:texture-box",
+                SensorDeviceClass.AREA, UnitOfArea.SQUARE_METERS,
+            ),
+            DreameSwbotTotalSensor(
+                coordinator, "total_cleaning_time", "minutes", "mdi:timer-outline",
+                SensorDeviceClass.DURATION, UnitOfTime.MINUTES,
+            ),
+            DreameSwbotTotalSensor(
+                coordinator, "total_cleaning_runs", "runs", "mdi:counter", None, None,
+            ),
+            DreameSwbotFaultSensor(coordinator),
+            DreameMowerSignalSensor(coordinator, "wifi_signal", "mdi:wifi"),
         ]
     else:
         # Full mower sensor set
@@ -144,6 +161,9 @@ class DreameSwbotLastRunSensor(DreameMowerEntity, RestoreSensor):
     across restarts.
     """
 
+    # Whole numbers; an area or volume would otherwise show two decimals.
+    _attr_suggested_display_precision = 0
+
     def __init__(
         self,
         coordinator: DreameMowerCoordinator,
@@ -177,6 +197,67 @@ class DreameSwbotLastRunSensor(DreameMowerEntity, RestoreSensor):
         if last_run is not None:
             return last_run.get(self._field)
         return self._restored
+
+
+class DreameSwbotTotalSensor(DreameMowerEntity, SensorEntity):
+    """One of the pool robot's totals over all its runs."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_suggested_display_precision = 0
+
+    def __init__(
+        self,
+        coordinator: DreameMowerCoordinator,
+        key: str,
+        field: str,
+        icon: str,
+        device_class: SensorDeviceClass | None,
+        unit: str | None,
+    ) -> None:
+        """Initialize the total sensor."""
+        super().__init__(coordinator, key)
+        self._attr_translation_key = key
+        self._attr_icon = icon
+        self._attr_device_class = device_class
+        self._attr_native_unit_of_measurement = unit
+        self._field = field
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the total."""
+        device = self.coordinator.device
+        totals = device.totals if isinstance(device, DreameSwbotDevice) else None
+        return totals.get(self._field) if totals else None
+
+
+class DreameSwbotFaultSensor(DreameMowerEntity, SensorEntity):
+    """The pool robot's fault, as its heartbeat reports it; all of them as an attribute."""
+
+    _attr_translation_key = "pool_fault"
+    _attr_icon = "mdi:alert-circle-outline"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["none", *DreameSwbotDevice.FAULT_KEYS]
+
+    def __init__(self, coordinator: DreameMowerCoordinator) -> None:
+        """Initialize the fault sensor."""
+        super().__init__(coordinator, "pool_fault")
+
+    def _faults(self) -> list[str] | None:
+        device = self.coordinator.device
+        return device.faults if isinstance(device, DreameSwbotDevice) else None
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the first fault, "none" without one."""
+        faults = self._faults()
+        if faults is None:
+            return None
+        return faults[0] if faults else "none"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """List every fault when more than one is reported."""
+        return {"faults": self._faults() or []}
 
 
 class DreameMowerAccountSensor(DreameMowerEntity, SensorEntity):

@@ -14,6 +14,7 @@ When adding new message types, add them to the parametrized tests to ensure they
 are properly handled.
 """
 
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -661,8 +662,12 @@ class TestDreameSwbotDeviceMqtt:
                 {"piid": 9, "value": "ali_dreame/2026/01/01/account/-1_000000000.json"},
                 {"piid": 1, "value": 3},
                 {"piid": 2, "value": 72},
+                {"piid": 3, "value": 2949},
                 {"piid": 7, "value": 0},
                 {"piid": 8, "value": 1796847557},
+                {"piid": 62, "value": 352600},
+                {"piid": 63, "value": 12005},
+                {"piid": 64, "value": 125},
                 {"piid": 101, "value": 1796851822},
                 {"piid": 102, "value": 323461632},
                 {"piid": 103, "value": 39},
@@ -671,7 +676,7 @@ class TestDreameSwbotDeviceMqtt:
     }
 
     def test_pool_robot_run_summary_is_kept(self, pool_device):
-        """The summary at the end of a run gives duration, filtered water, battery used and end time."""
+        """The summary at the end of a run gives duration, area, filtered water, battery used and end time."""
         notifications = []
         pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
         assert pool_device.last_run is None
@@ -680,11 +685,102 @@ class TestDreameSwbotDeviceMqtt:
 
         assert pool_device.last_run == {
             "duration_minutes": 72,
+            "area_sqm": 29,
             "filtered_water_liters": 32346,
             "battery_used_percent": 39,
             "ended_at": datetime(2026, 12, 9, 21, 30, 22, tzinfo=timezone.utc),
         }
         assert ("swbot_last_run", pool_device.last_run) in notifications
+
+    def test_pool_robot_run_summary_carries_the_totals(self, pool_device):
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+        assert pool_device.totals is None
+
+        pool_device._handle_message(self._RUN_SUMMARY)
+
+        assert pool_device.totals == {"area_sqm": 3526, "minutes": 12005, "runs": 125}
+        assert ("swbot_totals", pool_device.totals) in notifications
+
+    def test_pool_robot_summary_without_totals_keeps_the_known_ones(self, pool_device):
+        pool_device._handle_message(self._RUN_SUMMARY)
+        pool_device._handle_message({
+            "id": 3, "method": "event_occured",
+            "params": {"siid": 4, "eiid": 1, "arguments": [{"piid": 2, "value": 15}]},
+        })
+
+        assert pool_device.totals == {"area_sqm": 3526, "minutes": 12005, "runs": 125}
+
+    def test_pool_robot_older_summary_does_not_replace_the_last_run(self, pool_device):
+        """A record read from the cloud after a newer run was pushed is passed over."""
+        pool_device._handle_message(self._RUN_SUMMARY)
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_swbot_run_summary([
+            {"piid": 2, "value": 105}, {"piid": 64, "value": 124}, {"piid": 101, "value": 1796851822 - 86400},
+        ])
+
+        assert pool_device.last_run["duration_minutes"] == 72
+        assert pool_device.totals["runs"] == 125
+        assert notifications == []
+
+    @staticmethod
+    def _history_record(arguments: list) -> dict:
+        return {"history": json.dumps(arguments), "time": 1796851822}
+
+    def test_pool_robot_last_run_read_from_the_cloud_history(self, pool_device):
+        arguments = self._RUN_SUMMARY["params"]["arguments"]
+        pool_device._cloud_device.get_event_history = Mock(return_value=[self._history_record(arguments)])
+
+        with patch("custom_components.dreame_mower.dreame.device.time.time", return_value=1800000000):
+            pool_device.read_last_run_from_history()
+
+        pool_device._cloud_device.get_event_history.assert_called_once_with(4, 1, 1800000000 - 180 * 86400, 1)
+        assert pool_device.last_run["duration_minutes"] == 72
+        assert pool_device.last_run["area_sqm"] == 29
+        assert pool_device.totals == {"area_sqm": 3526, "minutes": 12005, "runs": 125}
+
+    @pytest.mark.parametrize("records", [None, [], [{"history": "not json"}], [{"history": None}], ["junk"]])
+    def test_pool_robot_history_without_a_readable_run_leaves_it_unknown(self, pool_device, records):
+        pool_device._cloud_device.get_event_history = Mock(return_value=records)
+
+        pool_device.read_last_run_from_history()
+
+        assert pool_device.last_run is None
+        assert pool_device.totals is None
+
+    def test_pool_robot_history_older_than_a_pushed_run_is_passed_over(self, pool_device):
+        pool_device._handle_message(self._RUN_SUMMARY)
+        older = [{"piid": 2, "value": 105}, {"piid": 101, "value": 1796851822 - 86400}]
+        pool_device._cloud_device.get_event_history = Mock(return_value=[self._history_record(older)])
+
+        pool_device.read_last_run_from_history()
+
+        assert pool_device.last_run["duration_minutes"] == 72
+
+    def test_pool_robot_history_without_an_end_time_does_not_replace_a_pushed_run(self, pool_device):
+        pool_device._handle_message(self._RUN_SUMMARY)
+        undated = [{"piid": 2, "value": 105}, {"piid": 64, "value": 124}]
+        pool_device._cloud_device.get_event_history = Mock(return_value=[self._history_record(undated)])
+
+        pool_device.read_last_run_from_history()
+
+        assert pool_device.last_run["duration_minutes"] == 72
+        assert pool_device.totals["runs"] == 125
+
+    def test_pool_robot_run_pushed_during_the_history_read_wins(self, pool_device):
+        """The cloud answers with the run before; meanwhile the robot reports the one just ended."""
+        previous = [{"piid": 2, "value": 105}, {"piid": 101, "value": 1796851822 - 86400}]
+
+        def read(*args):
+            pool_device._handle_message(self._RUN_SUMMARY)
+            return [self._history_record(previous)]
+
+        pool_device._cloud_device.get_event_history = Mock(side_effect=read)
+        pool_device.read_last_run_from_history()
+
+        assert pool_device.last_run["duration_minutes"] == 72
 
     def test_pool_robot_run_summary_takes_none_of_the_mowing_handling(self, pool_device, caplog):
         """No mowing progress, no mission file download for a pool robot."""
@@ -705,6 +801,7 @@ class TestDreameSwbotDeviceMqtt:
 
         assert pool_device.last_run == {
             "duration_minutes": 15,
+            "area_sqm": None,
             "filtered_water_liters": None,
             "battery_used_percent": None,
             "ended_at": None,
@@ -751,7 +848,110 @@ class TestDreameSwbotDeviceMqtt:
         pool_device._handle_message(self._heartbeat(0x80 | 101))
 
         assert pool_device.battery_percent == 61
+
+    def test_pool_robot_charging_above_100_is_charging_complete(self, pool_device):
+        pool_device._handle_message(self._heartbeat(0x80 | 101))
+        assert pool_device.status == "charging_complete"
+
+        pool_device._handle_message(self._heartbeat(0x80 | 99))
         assert pool_device.status == "charging"
+
+    def test_pool_robot_full_battery_is_announced(self, pool_device):
+        pool_device._handle_message(self._heartbeat(0x80 | 99))
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat(0x80 | 101))
+
+        assert [name for name, _ in notifications if name == "status"] == ["status"]
+
+    def test_pool_robot_above_100_off_the_charger_is_idle(self, pool_device):
+        pool_device._handle_message(self._heartbeat(101))
+        assert pool_device.status == "idle"
+
+    def test_pool_robot_task_wins_over_charging_complete(self, pool_device):
+        pool_device._handle_message(self._heartbeat(0x80 | 101, task_byte=0x21))
+        assert pool_device.status == "cleaning"
+
+    @staticmethod
+    def _heartbeat_with(**bytes_at: int) -> dict:
+        message = TestDreameSwbotDeviceMqtt._heartbeat(80)
+        value = message["params"][0]["value"]
+        for key, byte in bytes_at.items():
+            value[int(key.removeprefix("b"))] = byte
+        return message
+
+    def test_pool_robot_no_fault(self, pool_device):
+        assert pool_device.faults is None
+        pool_device._handle_message(self._heartbeat(80))
+        assert pool_device.faults == []
+
+    @pytest.mark.parametrize(
+        "bytes_at,faults",
+        [
+            ({"b1": 0x01}, ["left_wheel"]),
+            ({"b1": 0x80}, ["discharge_high_temperature"]),
+            ({"b2": 0x02}, ["charge_high_temperature"]),
+            ({"b2": 0x20}, ["charging"]),
+            ({"b3": 0x01}, ["power_adapter"]),
+            ({"b1": 0x0C, "b2": 0x40}, ["left_pump", "right_pump", "imu"]),
+        ],
+    )
+    def test_pool_robot_faults_from_bytes_1_to_3(self, pool_device, bytes_at, faults):
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat_with(**bytes_at))
+        pool_device._handle_message(self._heartbeat_with(**bytes_at))
+
+        assert pool_device.faults == faults
+        assert notifications.count(("swbot_faults", faults)) == 1
+
+    def test_pool_robot_unassigned_fault_bits_are_ignored(self, pool_device):
+        pool_device._handle_message(self._heartbeat_with(b2=0x10, b3=0xFE))
+        assert pool_device.faults == []
+
+    def test_pool_robot_cleared_fault_is_announced(self, pool_device):
+        pool_device._handle_message(self._heartbeat_with(b1=0x01))
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat(80))
+
+        assert pool_device.faults == []
+        assert ("swbot_faults", []) in notifications
+
+    @pytest.mark.parametrize("byte,dbm", [(190, -66), (229, -27), (255, -1)])
+    def test_pool_robot_wifi_signal_from_byte_10(self, pool_device, byte, dbm):
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+        assert pool_device.wifi_signal_dbm is None
+
+        pool_device._handle_message(self._heartbeat_with(b10=byte))
+        pool_device._handle_message(self._heartbeat_with(b10=byte))
+
+        assert pool_device.wifi_signal_dbm == dbm
+        assert notifications.count(("swbot_wifi_signal", dbm)) == 1
+
+    @pytest.mark.parametrize("byte", [0, 20, 127, 128])
+    def test_pool_robot_wifi_byte_without_a_reading(self, pool_device, byte):
+        """As on the mowers: only a negative value above -128 is a reading."""
+        pool_device._handle_message(self._heartbeat_with(b10=190))
+        notifications = []
+        pool_device.register_property_callback(lambda name, value: notifications.append((name, value)))
+
+        pool_device._handle_message(self._heartbeat_with(b10=byte))
+        pool_device._handle_message(self._heartbeat_with(b10=byte))
+
+        assert pool_device.wifi_signal_dbm is None
+        assert notifications.count(("swbot_wifi_signal", None)) == 1
+
+    def test_pool_robot_short_heartbeat_leaves_the_wifi_signal_unknown(self, pool_device):
+        pool_device._handle_message({
+            "id": 1, "method": "properties_changed",
+            "params": [{"piid": 1, "siid": 1, "value": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0x80 | 50]}],
+        })
+        assert pool_device.wifi_signal_dbm is None
 
     def test_pool_robot_remaining_minutes(self, pool_device):
         """Bytes 11-12 carry the remaining minutes of the task, low byte first."""

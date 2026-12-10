@@ -104,7 +104,7 @@ _WIFI_RSSI_INDEX = 17
 _HEARTBEAT_LENGTHS_WITH_SIGNAL = (20, 22)
 
 
-def _signal_dbm(raw: int | None) -> int | None:
+def signal_dbm(raw: int | None) -> int | None:
     """Return a signal byte as dBm, or None when it carries no reading.
 
     -128 dBm (raw 128), the lowest a signed byte goes, lies far below any usable
@@ -316,12 +316,12 @@ class Property11Handler:
     @property
     def wifi_signal_dbm(self) -> int | None:
         """Return the Wi-Fi signal in dBm (None off Wi-Fi or until a heartbeat is seen)."""
-        return _signal_dbm(self._wifi_rssi)
+        return signal_dbm(self._wifi_rssi)
 
     @property
     def cellular_signal_dbm(self) -> int | None:
         """Return the cellular signal in dBm (None without a module on a valid plan)."""
-        return _signal_dbm(self._link_module_rssi)
+        return signal_dbm(self._link_module_rssi)
 
 
 class SettingsChangeHandler:

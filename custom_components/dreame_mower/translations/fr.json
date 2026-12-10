@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Charge pausée : température de la batterie trop élevée",
           "charging_paused_low_temperature": "Charge pausée : température de la batterie trop basse",
           "repositioning": "Repositionnement",
-          "maintenance_paused": "En pause au point d'entretien"
+          "maintenance_paused": "En pause au point d'entretien",
+          "cleaning": "En nettoyage",
+          "idle": "Inactif"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Fin du dernier nettoyage"
+      },
+      "last_cleaning_area": {
+        "name": "Surface du dernier nettoyage"
+      },
+      "total_cleaned_area": {
+        "name": "Surface nettoyée totale"
+      },
+      "total_cleaning_time": {
+        "name": "Temps de nettoyage total"
+      },
+      "total_cleaning_runs": {
+        "name": "Nombre total de nettoyages"
+      },
+      "pool_fault": {
+        "name": "Défaut",
+        "state": {
+          "none": "Aucun défaut",
+          "left_wheel": "Roue gauche",
+          "right_wheel": "Roue droite",
+          "left_pump": "Pompe gauche",
+          "right_pump": "Pompe droite",
+          "sensor": "Capteur",
+          "battery_pack": "Bloc batterie",
+          "discharge_low_temperature": "Batterie trop froide pour se décharger",
+          "discharge_high_temperature": "Batterie trop chaude pour se décharger",
+          "charge_low_temperature": "Batterie trop froide pour se charger",
+          "charge_high_temperature": "Batterie trop chaude pour se charger",
+          "charging_port_high_temperature": "Port de charge trop chaud",
+          "front_camera": "Caméra avant",
+          "charging": "Erreur de charge",
+          "imu": "Capteur de mouvement (IMU)",
+          "right_camera": "Caméra droite",
+          "power_adapter": "Adaptateur secteur"
+        }
       },
       "rain_protection_end": {
         "name": "Reprise de la tonte après protection pluie"

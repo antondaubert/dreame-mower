@@ -80,7 +80,9 @@
           "charging_paused_high_temperature": "Laddning pausad: batteritemperaturen är för hög",
           "charging_paused_low_temperature": "Laddning pausad: batteritemperaturen är för låg",
           "repositioning": "Ompositionering",
-          "maintenance_paused": "Pausad vid underhållspunkten"
+          "maintenance_paused": "Pausad vid underhållspunkten",
+          "cleaning": "Rengör",
+          "idle": "Inaktiv"
         }
       },
       "charging_status": {
@@ -143,6 +145,40 @@
       },
       "last_cleaning_end": {
         "name": "Senaste rengöringens slut"
+      },
+      "last_cleaning_area": {
+        "name": "Senaste rengöringens yta"
+      },
+      "total_cleaned_area": {
+        "name": "Total rengjord yta"
+      },
+      "total_cleaning_time": {
+        "name": "Total rengöringstid"
+      },
+      "total_cleaning_runs": {
+        "name": "Totalt antal rengöringar"
+      },
+      "pool_fault": {
+        "name": "Fel",
+        "state": {
+          "none": "Inget fel",
+          "left_wheel": "Vänster hjul",
+          "right_wheel": "Höger hjul",
+          "left_pump": "Vänster pump",
+          "right_pump": "Höger pump",
+          "sensor": "Sensor",
+          "battery_pack": "Batteripaket",
+          "discharge_low_temperature": "Batteriet för kallt för urladdning",
+          "discharge_high_temperature": "Batteriet för varmt för urladdning",
+          "charge_low_temperature": "Batteriet för kallt för laddning",
+          "charge_high_temperature": "Batteriet för varmt för laddning",
+          "charging_port_high_temperature": "Laddningsporten för varm",
+          "front_camera": "Främre kamera",
+          "charging": "Laddningsfel",
+          "imu": "Rörelsesensor (IMU)",
+          "right_camera": "Höger kamera",
+          "power_adapter": "Nätadapter"
+        }
       },
       "rain_protection_end": {
         "name": "Klippning återupptas efter regnskydd"

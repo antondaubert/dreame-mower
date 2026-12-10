@@ -510,6 +510,45 @@ async def test_robot_without_a_lawn_is_probed_at_once(hass):
     coordinator.async_mark_probed.assert_called_once_with()
 
 
+def _pool_robot_coordinator() -> MagicMock:
+    from custom_components.dreame_mower.dreame.device import DreameSwbotDevice
+
+    coordinator = _make_coordinator()
+    coordinator.device_type = DEVICE_TYPE_SWBOT
+    coordinator.supports_rain_protection = False
+    coordinator.device = MagicMock(spec=DreameSwbotDevice)
+    return coordinator
+
+
+async def test_pool_robot_reads_its_last_run_from_the_cloud_at_setup(hass):
+    coordinator = _pool_robot_coordinator()
+
+    await _setup_with(hass, coordinator)
+    await hass.async_block_till_done()
+
+    coordinator.device.read_last_run_from_history.assert_called_once_with()
+    coordinator.async_mark_probed.assert_called_once_with()
+
+
+async def test_pool_robot_failed_history_read_is_a_warning(hass, caplog):
+    coordinator = _pool_robot_coordinator()
+    coordinator.device.read_last_run_from_history.side_effect = RuntimeError("cloud down")
+
+    await _setup_with(hass, coordinator)
+    await hass.async_block_till_done()
+
+    assert "Reading the pool robot's run history failed: cloud down" in caplog.text
+
+
+async def test_a_mower_reads_no_pool_run_history(hass):
+    coordinator = _make_coordinator()
+
+    await _setup_with(hass, coordinator)
+    await hass.async_block_till_done()
+
+    assert not [c for c in coordinator.device.mock_calls if "read_last_run_from_history" in c[0]]
+
+
 async def test_unloading_drops_entities_still_waiting_for_the_reads(hass):
     from custom_components.dreame_mower import async_unload_entry
     from custom_components.dreame_mower.const import DATA_PLATFORMS
