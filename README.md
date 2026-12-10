@@ -121,6 +121,23 @@ data:
 
 Zone, contour and map IDs are in the mower entity's attributes once the map has been read; a spot area's ID is what `set_spot_area` answers with.
 
+The current settings are attributes of the mower entity too, each named after the action that changes it and keyed like its fields: `do_not_disturb`, `low_speed_at_night`, `start_from_stop_point`, `light`, `human_presence_alert` and `robot_voice`, and `mowing_settings` for the active map, with its `mode` and, under `areas`, the map-wide settings as `"0"` and each zone that has its own under the zone's ID. So a template helper can show a setting and change it, e.g. a template number for the cutting height (in cm; up to 10 on models with the taller range):
+
+```yaml
+state: "{{ state_attr('lawn_mower.your_mower', 'mowing_settings')['areas']['0']['cutting_height'] }}"
+min: 3
+max: 7
+step: 0.5
+set_value:
+  action: dreame_mower.set_mowing_settings
+  target:
+    entity_id: lawn_mower.your_mower
+  data:
+    cutting_height: "{{ value }}"
+```
+
+A setting shows up once it has been read from the mower, and a part of it that is not known is left out. Two values are only for reading: `robot_voice`'s `language`, which no action changes, and a light window's end of `24:00` (the end of the day), as the action takes times up to 23:59. These attributes, and the zones and contours, are not kept in the recorder's history.
+
 To mow on a schedule kept in Home Assistant rather than on the mower, import the [schedule blueprint](blueprints/automation/antondaubert/dreame_mower_ha_schedule.yaml).
 
 ## Community & Support

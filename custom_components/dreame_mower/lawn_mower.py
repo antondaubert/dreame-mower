@@ -82,6 +82,33 @@ _MOWING_SETTINGS_FIELDS = {
     "ai_obstacle_recognition": AI_OBSTACLE_KEY,
     "turning_method": TURNING_METHOD_KEY,
 }
+_MOWING_SETTINGS_FIELD_NAMES = {key: field for field, key in _MOWING_SETTINGS_FIELDS.items()}
+
+# The settings shown as attributes, each named after the action that changes
+# it and keyed like that action's fields, so a template can read a value and
+# write it back.
+_SETTING_ATTRIBUTES = (
+    "mowing_settings",
+    "do_not_disturb",
+    "low_speed_at_night",
+    "start_from_stop_point",
+    "light",
+    "human_presence_alert",
+    "robot_voice",
+)
+
+
+def _with_times(setting: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A setting with its window's start and end (minutes after midnight) as
+    "HH:MM", the form its action takes them in."""
+    if setting is None:
+        return None
+    return {
+        key: f"{value // 60:02d}:{value % 60:02d}"
+        if key in ("start", "end") and isinstance(value, int) and not isinstance(value, bool)
+        else value
+        for key, value in setting.items()
+    }
 
 # Basic feature support for minimal implementation
 MINIMAL_SUPPORT_FEATURES = (
@@ -322,6 +349,9 @@ def _register_map_edit_services(platform: entity_platform.EntityPlatform) -> Non
 
 class DreameMowerLawnMower(DreameMowerEntity, LawnMowerEntity):
     """Minimal Dreame Mower lawn mower entity."""
+
+    # Large and nested; the recorder keeps the state without them.
+    _unrecorded_attributes = frozenset({"zones", "contours", *_SETTING_ATTRIBUTES})
 
     def __init__(self, coordinator: DreameMowerCoordinator) -> None:
         """Initialize the minimal lawn mower entity."""
@@ -696,6 +726,44 @@ class DreameMowerLawnMower(DreameMowerEntity, LawnMowerEntity):
         current_map_id = self.coordinator.current_map_id
         if current_map_id is not None:
             attributes["current_map_id"] = current_map_id
+        attributes.update(self._setting_attributes())
+        return attributes
+
+    def _setting_attributes(self) -> dict[str, Any]:
+        """The settings known so far, keyed like the fields of their actions.
+
+        `mowing_settings` holds the active map's: its `mode`, and under
+        `areas` the map-wide record as "0" and every zone with its own
+        record under the zone's id.
+        """
+        coordinator = self.coordinator
+        attributes: dict[str, Any] = {}
+        areas = coordinator.mowing_settings
+        if areas:
+            mode = coordinator.mowing_preference_mode
+            attributes["mowing_settings"] = {
+                "mode": None if mode is None else mode.name.lower(),
+                "areas": {
+                    str(area_id): {_MOWING_SETTINGS_FIELD_NAMES.get(key, key): value for key, value in settings.items()}
+                    for area_id, settings in areas.items()
+                },
+            }
+        voice = coordinator.robot_voice_setting
+        if voice is not None:
+            # Flat, as the action takes the prompts.
+            voice = {"volume": voice["volume"], **(voice["prompts"] or {}), "language": voice["language"]}
+        for name, value in (
+            ("do_not_disturb", _with_times(coordinator.time_window_setting(DEVICE_SETTINGS_DO_NOT_DISTURB_KEY))),
+            ("low_speed_at_night", _with_times(coordinator.time_window_setting(DEVICE_SETTINGS_LOW_SPEED_AT_NIGHT_KEY))),
+            ("start_from_stop_point", coordinator.stop_point_setting),
+            ("light", _with_times(coordinator.light_setting)),
+            ("human_presence_alert", coordinator.human_presence_setting),
+            ("robot_voice", voice),
+        ):
+            if value is not None:
+                # A part not known is left out rather than shown as None,
+                # which no action takes.
+                attributes[name] = {key: part for key, part in value.items() if part is not None}
         return attributes
 
     async def async_pause(self) -> None:
