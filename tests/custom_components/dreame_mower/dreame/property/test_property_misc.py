@@ -82,11 +82,11 @@ class TestProperty11Handler:
         """Test parsing with non-standard data lengths."""
         handler = Property11Handler()
         
-        # 24-byte variant (mova.mower.g2405c firmware 4.3.6_0062, issue #18) - silently acknowledged
+        # 24-byte variant (mova.mower.g2405c) - silently acknowledged
         result = handler.parse_value([1] + [0] * 22 + [0])
         assert result is True
 
-        # 22-byte variant (dreame.mower.a3-awd-pro, issue #178) - silently acknowledged
+        # 22-byte variant (A3 AWD Pro) - silently acknowledged
         result = handler.parse_value(
             [206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 193, 255, 0, 0, 128, 184, 196, 0, 0, 206]
         )
@@ -469,6 +469,22 @@ class TestLinkSignal:
         assert handler.cellular_signal_dbm == -70
         assert handler.link_module_installed is True
         assert handler.link_module_plan_valid is True
+
+    def test_decodes_the_21_byte_variant(self, caplog):
+        """The mova.mower.g2529e heartbeat is framed the same way, one byte shorter."""
+        handler = Property11Handler()
+        value = [206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 219, 1, 255, 0, 0, 252, 188, 185, 0, 206]
+
+        assert handler.parse_value(value) is True
+        assert handler.wifi_signal_dbm == -68
+        assert handler.cellular_signal_dbm == -71
+        assert "unrecognised" not in caplog.text
+
+    def test_an_unframed_21_byte_value_is_still_unrecognised(self, caplog):
+        handler = Property11Handler()
+
+        assert handler.parse_value([0] * 21) is False
+        assert "unrecognised format (len=21)" in caplog.text
 
     @pytest.mark.parametrize("wifi,cellular", [
         (0, 127),    # off Wi-Fi, no module fitted

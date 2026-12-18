@@ -3312,6 +3312,75 @@ async def test_get_charging_settings_decodes_the_battery_record(device):
 
 
 @pytest.mark.asyncio
+async def test_a_battery_record_with_an_empty_extra_slot_is_read(device, caplog):
+    """Some models send eleven slots, one of them an empty string, past the six in use."""
+    device._cloud_device.set_connected_state(True)
+    await device.connect()
+    device._cloud_device.action_result, _ = _settings_responder(
+        {"BAT": [15, 90, 1, 0, 1080, 480, 1, 100, "", 0, 0]}
+    )
+
+    settings = await device.get_charging_settings()
+
+    assert settings is not None
+    assert settings["recharge_battery_level"] == 15
+    assert settings["resume_battery_level"] == 90
+    assert settings["resume_after_charging"] is True
+    assert settings["charging_period_enabled"] is False
+    assert (settings["charging_period_start_minutes"], settings["charging_period_end_minutes"]) == (1080, 480)
+    assert settings["raw"] == [15, 90, 1, 0, 1080, 480, 1, 100, "", 0, 0]
+    assert "carry no battery record" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_charging_period_is_written_on_such_a_record(device):
+    device._cloud_device.set_connected_state(True)
+    await device.connect()
+    device._cloud_device.action_result, writes = _settings_responder(
+        {"BAT": [15, 90, 1, 0, 1080, 480, 1, 100, "", 0, 0]}
+    )
+
+    settings = await device.set_charging_period(enabled=True)
+
+    assert writes == [{"type": "charging", "value": [1, 1080, 480]}]
+    assert settings is not None
+    assert settings["charging_period_enabled"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("record", [[15, 90, 1, 0, "", 480], [15, 90, 1, 0, 1080, None]])
+async def test_a_battery_record_without_a_number_in_a_slot_in_use_is_not_read(device, record):
+    device._cloud_device.set_connected_state(True)
+    await device.connect()
+    device._cloud_device.action_result, _ = _settings_responder({"BAT": record})
+
+    assert await device.get_charging_settings() is None
+
+
+def test_extra_slots_are_kept_as_they_came():
+    """Only whole numbers past the required slots are normalised; nothing is truncated or dropped."""
+    record = DreameMowerDevice._settings_record([1, 0, 1, True, 1.5, "", None, float("inf")], 3)
+
+    assert record[:4] == [1, 0, 1, 1]
+    assert record[4] == 1.5
+    assert record[5:7] == ["", None]
+    assert record[7] == float("inf")
+
+
+def test_a_required_slot_that_is_no_finite_number_drops_the_record():
+    assert DreameMowerDevice._settings_record([1, float("inf"), 1], 3) is None
+    assert DreameMowerDevice._settings_record([1, float("nan"), 1], 3) is None
+
+
+def test_a_rain_record_without_a_number_for_the_sensitivity_takes_the_default():
+    from custom_components.dreame_mower.dreame.const import RAIN_SETTING_DEFAULT_SENSITIVITY
+
+    assert DreameMowerDevice._normalize_rain_settings([1, 8, ""]) == [1, 8, RAIN_SETTING_DEFAULT_SENSITIVITY]
+    assert DreameMowerDevice._normalize_rain_settings([1, 8, 2, ""]) == [1, 8, 2, ""]
+    assert DreameMowerDevice._normalize_rain_settings([1, ""]) is None
+
+
+@pytest.mark.asyncio
 async def test_get_charging_settings_fails_without_a_battery_record(device):
     """A settings record without the battery key carries nothing to decode."""
     device._cloud_device.set_connected_state(True)
@@ -3602,6 +3671,22 @@ async def test_get_anti_theft_settings_reads_the_pin_check_slot(device):
 
     assert settings is not None
     assert settings["pin_check_enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_anti_theft_slots_without_a_number_are_read_and_written_back_as_they_came(device):
+    """An empty fourth slot holds no PIN check, and goes back unchanged with a write."""
+    device._cloud_device.set_connected_state(True)
+    await device.connect()
+    device._cloud_device.action_result, writes = _anti_theft_responder({"ATA": [0, 0, 1, "", 7]})
+
+    settings = await device.get_anti_theft_settings()
+    assert settings is not None
+    assert settings["pin_check_enabled"] is None
+
+    await device.set_anti_theft_settings(lift_alarm=True)
+
+    assert writes == [{"value": [1, 0, 1, "", 7]}]
 
 
 @pytest.mark.asyncio

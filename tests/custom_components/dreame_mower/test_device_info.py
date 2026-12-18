@@ -66,6 +66,37 @@ async def test_device_info_with_valid_data(hass: HomeAssistant, test_config_entr
         assert (DOMAIN, "11:22:33:44:55:66") in device_info["identifiers"]
 
 
+class _FrozenDeviceInfo(dict):
+    """DeviceInfo as newer Home Assistant versions want it: built once, never changed."""
+
+    def __setitem__(self, key, value):
+        raise AssertionError(f"DeviceInfo changed after it was built: {key}")
+
+
+@pytest.mark.parametrize("firmware", ["4.3.6_0567", None])
+async def test_device_info_is_built_in_one_go(hass: HomeAssistant, test_config_entry, firmware):
+    """The firmware version goes to the constructor, and only when it is known."""
+    coordinator = DreameMowerCoordinator(hass, entry=test_config_entry)
+
+    with patch.object(DreameMowerCoordinator, "device_firmware", new_callable=PropertyMock) as mock_firmware, \
+         patch("custom_components.dreame_mower.entity.DeviceInfo", _FrozenDeviceInfo):
+        mock_firmware.return_value = firmware
+        device_info = DreameMowerEntity(coordinator, "test_entity").device_info
+
+    if firmware:
+        assert device_info["sw_version"] == firmware
+    else:
+        assert "sw_version" not in device_info
+    assert device_info["serial_number"] == "TEST123456"
+
+
+def test_the_switch_platform_does_not_import_the_undefined_type_at_runtime():
+    """Importing it is deprecated; the switch platform needs it for an annotation only."""
+    import custom_components.dreame_mower.switch as switch
+
+    assert "UndefinedType" not in vars(switch)
+
+
 async def test_device_info_with_complete_config_data(hass: HomeAssistant):
     """Test that device_info uses real config entry data."""
     config_entry = MockConfigEntry(
