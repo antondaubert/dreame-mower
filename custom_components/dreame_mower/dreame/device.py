@@ -2924,13 +2924,16 @@ class DreameMowerDevice:
             },
         }
 
-    def _build_set_anti_theft_payload(self, record: Sequence[int]) -> dict[str, Any]:
-        """Build the setter payload for the anti-theft settings."""
+    def _build_set_anti_theft_payload(self, record: Sequence[Any]) -> dict[str, Any]:
+        """Build the setter payload for the anti-theft settings.
+
+        Slots that hold no number go back as they came.
+        """
         return {
             "m": "s",
             "t": DEVICE_SETTINGS_ANTI_THEFT_KEY,
             "d": {
-                "value": [int(value) for value in record],
+                "value": list(record),
             },
         }
 
@@ -3222,21 +3225,35 @@ class DreameMowerDevice:
         return information
 
     @staticmethod
-    def _normalize_battery_settings(data: Any) -> list[int] | None:
-        """Coerce a settings value into a battery settings record."""
+    def _settings_record(data: Any, required: int) -> list[Any] | None:
+        """Coerce a settings value into a record whose first `required` slots are numbers.
+
+        The slots after them are kept as they came (some models fill slots they
+        don't use with an empty string), so a record written back in full keeps
+        them too; only a whole number there is taken as one. Returns None when
+        the record is too short or a required slot is no number.
+        """
         if isinstance(data, dict):
             data = data.get("value")
 
-        if not isinstance(data, list) or len(data) < BATTERY_SETTING_LENGTH:
+        if not isinstance(data, list) or len(data) < required:
             return None
 
         try:
-            return [int(value) for value in data]
-        except (TypeError, ValueError):
+            record: list[Any] = [int(value) for value in data[:required]]
+        except (TypeError, ValueError, OverflowError):
             return None
 
+        record.extend(int(value) if isinstance(value, int) else value for value in data[required:])
+        return record
+
+    @classmethod
+    def _normalize_battery_settings(cls, data: Any) -> list[Any] | None:
+        """Coerce a settings value into a battery settings record."""
+        return cls._settings_record(data, BATTERY_SETTING_LENGTH)
+
     @staticmethod
-    def _decode_battery_settings(record: Sequence[int]) -> dict[str, Any]:
+    def _decode_battery_settings(record: Sequence[Any]) -> dict[str, Any]:
         """Describe the battery and charging settings a record carries."""
         return {
             "recharge_battery_level": record[BATTERY_SETTING_RECHARGE_LEVEL_INDEX],
@@ -3338,22 +3355,21 @@ class DreameMowerDevice:
         )
         return self._decode_battery_settings(record)
 
-    @staticmethod
-    def _normalize_rain_settings(data: Any) -> list[int] | None:
-        """Coerce a settings value into a rain protection record."""
-        if isinstance(data, dict):
-            data = data.get("value")
+    @classmethod
+    def _normalize_rain_settings(cls, data: Any) -> list[Any] | None:
+        """Coerce a settings value into a rain protection record.
 
-        if not isinstance(data, list) or len(data) < RAIN_SETTING_MINIMUM_LENGTH:
-            return None
-
-        try:
-            record = [int(value) for value in data]
-        except (TypeError, ValueError):
+        A record without a sensitivity, or with no number in its slot, takes
+        the default one.
+        """
+        record = cls._settings_record(data, RAIN_SETTING_MINIMUM_LENGTH)
+        if record is None:
             return None
 
         while len(record) < RAIN_SETTING_LENGTH:
             record.append(RAIN_SETTING_DEFAULT_SENSITIVITY)
+        if not isinstance(record[RAIN_SETTING_SENSITIVITY_INDEX], int):
+            record[RAIN_SETTING_SENSITIVITY_INDEX] = RAIN_SETTING_DEFAULT_SENSITIVITY
 
         return record
 
@@ -3460,34 +3476,25 @@ class DreameMowerDevice:
         )
         return self._decode_rain_settings(record)
 
-    @staticmethod
-    def _normalize_anti_theft_settings(data: Any) -> list[int] | None:
-        """Coerce a settings value into an anti-theft record."""
-        if isinstance(data, dict):
-            data = data.get("value")
+    @classmethod
+    def _normalize_anti_theft_settings(cls, data: Any) -> list[Any] | None:
+        """Coerce a settings value into an anti-theft record.
 
-        if not isinstance(data, list) or len(data) < ANTI_THEFT_SETTING_LENGTH:
-            return None
-
-        try:
-            # The record is written back in full, extra slots included: a model
-            # that keeps more switches than the known ones loses them otherwise.
-            return [int(value) for value in data]
-        except (TypeError, ValueError):
-            return None
+        The record is written back in full, extra slots included: a model that
+        keeps more switches than the known ones loses them otherwise.
+        """
+        return cls._settings_record(data, ANTI_THEFT_SETTING_LENGTH)
 
     @staticmethod
-    def _decode_anti_theft_settings(record: Sequence[int]) -> dict[str, Any]:
+    def _decode_anti_theft_settings(record: Sequence[Any]) -> dict[str, Any]:
         """Describe the anti-theft settings a record carries."""
+        pin_check = record[ANTI_THEFT_SETTING_PIN_CHECK_INDEX] if len(record) > ANTI_THEFT_SETTING_PIN_CHECK_INDEX else None
         return {
             "lift_alarm_enabled": bool(record[ANTI_THEFT_SETTING_LIFT_ALARM_INDEX]),
             "off_map_alarm_enabled": bool(record[ANTI_THEFT_SETTING_OFF_MAP_ALARM_INDEX]),
             "location_reporting_enabled": bool(record[ANTI_THEFT_SETTING_LOCATION_INDEX]),
-            "pin_check_enabled": (
-                bool(record[ANTI_THEFT_SETTING_PIN_CHECK_INDEX])
-                if len(record) > ANTI_THEFT_SETTING_PIN_CHECK_INDEX
-                else None
-            ),
+            # A slot without a number holds no PIN check setting.
+            "pin_check_enabled": bool(pin_check) if isinstance(pin_check, int) else None,
             "raw": list(record),
         }
 
