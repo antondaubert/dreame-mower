@@ -53,21 +53,33 @@ class DreameMowerEntity(CoordinatorEntity[DreameMowerCoordinator]):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information about this mower device."""
-        device_info = DeviceInfo(
-            connections={(CONNECTION_NETWORK_MAC, self.coordinator.device_mac)},
-            identifiers={(DOMAIN, self.coordinator.device_mac)},
-            name=self.coordinator.device_name,
-            manufacturer=self.coordinator.device_manufacturer,
-            model=self.coordinator.device_model,
-            serial_number=self.coordinator.device_serial,
+        # Every field goes to the constructor: DeviceInfo is not to be changed
+        # once built. The firmware version only when it is known, so an unknown
+        # one leaves the version the device registry holds as it is (None would
+        # clear it).
+        coordinator = self.coordinator
+        connections = {(CONNECTION_NETWORK_MAC, coordinator.device_mac)}
+        identifiers = {(DOMAIN, coordinator.device_mac)}
+        if coordinator.device_firmware:
+            return DeviceInfo(
+                connections=connections,
+                identifiers=identifiers,
+                name=coordinator.device_name,
+                manufacturer=coordinator.device_manufacturer,
+                model=coordinator.device_model,
+                serial_number=coordinator.device_serial,
+                suggested_area="Garden",
+                sw_version=coordinator.device_firmware,
+            )
+        return DeviceInfo(
+            connections=connections,
+            identifiers=identifiers,
+            name=coordinator.device_name,
+            manufacturer=coordinator.device_manufacturer,
+            model=coordinator.device_model,
+            serial_number=coordinator.device_serial,
             suggested_area="Garden",
         )
-        
-        # Add firmware version if available
-        if self.coordinator.device_firmware:
-            device_info["sw_version"] = self.coordinator.device_firmware
-            
-        return device_info
 
     @property
     def available(self) -> bool:
