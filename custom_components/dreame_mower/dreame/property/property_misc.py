@@ -99,9 +99,10 @@ _HEARTBEAT_SENTINEL = 0xCE
 # connectivity poll already treats zero as no Wi-Fi uplink).
 _WIFI_RSSI_INDEX = 17
 
-# The 22-byte heartbeat (dreame.mower.g2541e, A3 AWD Pro) frames the payload with
-# the sentinel at 0 and 21 and carries the signal bytes at the same offsets.
-_HEARTBEAT_LENGTHS_WITH_SIGNAL = (20, 22)
+# The 22-byte heartbeat (dreame.mower.g2541e, A3 AWD Pro) and the 21-byte one
+# (mova.mower.g2529e) frame the payload with the sentinel at both ends and carry
+# the signal bytes at the same offsets.
+_HEARTBEAT_LENGTHS_WITH_SIGNAL = (20, 21, 22)
 
 
 def signal_dbm(raw: int | None) -> int | None:
@@ -154,14 +155,18 @@ class Property11Handler:
                 self._update_robot_state(value, main_state, sub_state, notify_callback)
                 self.update_signal(value, notify_callback)
             elif len(value) == 24:
-                # 24-byte variant seen on mova.mower.g2405c firmware 4.3.6_0062 (issue #18)
+                # 24-byte variant of mova.mower.g2405c
                 _LOGGER.debug("Property 1:1 received (24-byte variant): %s", value)
             elif len(value) == 22:
-                # 22-byte variant seen on dreame.mower.a3-awd-pro (issue #178)
+                # 22-byte variant of the A3 AWD Pro
                 _LOGGER.debug("Property 1:1 received (22-byte variant): %s", value)
                 self.update_signal(value, notify_callback)
+            elif len(value) == 21 and value[0] == _HEARTBEAT_SENTINEL and value[-1] == _HEARTBEAT_SENTINEL:
+                # 21-byte variant of mova.mower.g2529e
+                _LOGGER.debug("Property 1:1 received (21-byte variant): %s", value)
+                self.update_signal(value, notify_callback)
             elif len(value) == 20:
-                # 20-byte variant with non-CE sentinels seen on dreame.swbot.g2509 fw 4.3.6_0603
+                # 20-byte variant without the 0xCE frame, sent by the pool robots
                 _LOGGER.debug("Property 1:1 received (20-byte alt-sentinel variant): %s", value)
             else:
                 _LOGGER.warning("Property 1:1 unrecognised format (len=%d): %s", len(value), value)
