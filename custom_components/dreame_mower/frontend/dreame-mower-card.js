@@ -632,6 +632,8 @@ button.row:disabled { opacity: .45; cursor: default; }
 }
 .seg button + button { border-left: 1px solid var(--mower-divider); }
 .seg button.on { background: var(--mower-brand); color: var(--mower-on-brand); }
+.strip button:first-child, .seg button:first-child { border-start-start-radius: 17px; border-end-start-radius: 17px; }
+.strip button:last-child, .seg button:last-child { border-start-end-radius: 17px; border-end-end-radius: 17px; }
 .seg button:disabled { opacity: .5; cursor: default; }
 .row .seg { flex: 0 0 auto; width: 176px; }
 .sfield { display: flex; flex-direction: column; gap: 6px; }
