@@ -4,7 +4,8 @@
 # the main branch tracks HA betas
 pytest-homeassistant-custom-component==0.13.367
 pytest-timeout
-mypy
+# Pinned so a new release cannot fail the run without a change here
+mypy==2.5.0
 paho-mqtt==2.1.0
 types-requests
 # habluetooth is not pinned by the packages above; 10.x drops
