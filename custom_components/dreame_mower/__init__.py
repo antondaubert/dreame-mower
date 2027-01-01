@@ -98,7 +98,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Create coordinator
     coordinator = DreameMowerCoordinator(hass, entry=entry)
     
-    platforms = (
+    platforms: tuple[Platform, ...] = (
         _SWBOT_PLATFORMS
         if coordinator.device_type == DEVICE_TYPE_SWBOT
         else _MOWER_PLATFORMS
