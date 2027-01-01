@@ -7,3 +7,6 @@ pytest-timeout
 mypy
 paho-mqtt==2.1.0
 types-requests
+# habluetooth is not pinned by the packages above; 10.x drops
+# habluetooth.util.recover_adapter, which the pytest plugin above patches
+habluetooth<10

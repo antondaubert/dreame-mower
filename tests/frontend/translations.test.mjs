@@ -220,6 +220,15 @@ test("a date reads in the order and with the marks of the language", async () =>
   assert.equal(await format("ru", thisYear), `${weekday("ru", thisYear)}, 16 окт.`);
 });
 
+test("a date's year is judged by the day it is counted from", async () => {
+  const window = load("dreame-mower-card.js");
+  await mount(window, fakeHass({ language: "en" }));
+  const { formatDayOf } = window.customElements.get("dreame-mower-card").helpers;
+  const d = new Date(2026, 10, 15);
+  assert.equal(formatDayOf(d, new Date(2026, 11, 31)), "Sun 15 Nov");
+  assert.equal(formatDayOf(d, new Date(2027, 0, 1)), "Sun 15 Nov 2026");
+});
+
 test("numbers follow the number format set in Home Assistant", async () => {
   const format = async (language, numberFormat) => {
     const window = load("dreame-mower-card.js");
